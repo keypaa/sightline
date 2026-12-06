@@ -51,6 +51,7 @@ from sightline.generate import generate_new_tokens
 from sightline.progress import ProgressPrinter
 from sightline.projector import Projector, calibrate_output_scale
 from sightline.record import RunRecord
+from sightline.speed import SPEED_SWITCHES, apply_speed
 from sightline.train import Batch, Trainer
 from sightline.vision_k3_encoder import K3VisionEncoder
 
@@ -542,6 +543,70 @@ def profile_one_step(trainer) -> dict:
     }
 
 
+# Frozen before any candidate was measured (DECISIONS/0058).
+GATE_GRAD_FACTOR = 2.0
+GATE_GRAD_ABS = 1e-3
+GATE_LOSS_REL = 1e-3
+GATE_MIN_SPEEDUP = 0.03
+
+
+def grad_gate(*, noise_floor: float, cross: float, loss_rel: float, speedup: float) -> dict:
+    """Accept a speed change only if it moves the gradient no more than noise does."""
+
+    bound = GATE_GRAD_FACTOR * noise_floor if noise_floor > 0 else GATE_GRAD_ABS
+    verdict = {
+        "grad": cross <= bound,
+        "loss": loss_rel <= GATE_LOSS_REL,
+        "speed": speedup >= GATE_MIN_SPEEDUP,
+    }
+    verdict["pass"] = all(verdict.values())
+    return verdict
+
+
+def grad_check(trainer, model, baseline: set[str], candidate: set[str], repeats: int) -> dict:
+    """Interleaved in-process A/B of one step's loss, gradient and GPU time."""
+
+    def rel(a: torch.Tensor, b: torch.Tensor) -> float:
+        return float((a - b).norm() / b.norm())
+
+    runs: dict[str, list] = {"baseline": [], "candidate": []}
+    for _ in range(repeats):
+        for name, switches in (("baseline", baseline), ("candidate", candidate)):
+            apply_speed(model, switches)
+            torch.cuda.synchronize()
+            started = time.perf_counter()
+            loss, grad = trainer.loss_and_grad(step=0)
+            torch.cuda.synchronize()
+            runs[name].append((loss, grad, time.perf_counter() - started))
+    apply_speed(model, baseline)
+    base, cand = runs["baseline"], runs["candidate"]
+    floor = max(
+        (rel(base[i][1], base[j][1]) for i in range(repeats) for j in range(i + 1, repeats)),
+        default=0.0,
+    )
+    cross = max(rel(c[1], b[1]) for c in cand for b in base)
+    loss_rel = max(abs(c[0] - b[0]) / abs(b[0]) for c in cand for b in base)
+    # The first pair absorbs warm-up; time on the rest when there is a rest.
+    tail = slice(1, None) if repeats > 1 else slice(None)
+    base_s = median(r[2] for r in base[tail])
+    cand_s = median(r[2] for r in cand[tail])
+    speedup = 1 - cand_s / base_s
+    return {
+        "baseline": sorted(baseline),
+        "candidate": sorted(candidate),
+        "repeats": repeats,
+        "baseline_losses": [r[0] for r in base],
+        "candidate_losses": [r[0] for r in cand],
+        "grad_noise_floor_rel": floor,
+        "grad_cross_rel": cross,
+        "loss_rel": loss_rel,
+        "baseline_step_s": round(base_s, 4),
+        "candidate_step_s": round(cand_s, 4),
+        "speedup": round(speedup, 4),
+        "gate": grad_gate(noise_floor=floor, cross=cross, loss_rel=loss_rel, speedup=speedup),
+    }
+
+
 def identity_fingerprint(trainer) -> dict:
     """Exact losses and a hash of the projector's bytes, for bitwise run comparison.
 
@@ -623,6 +688,18 @@ def main() -> int:
         default=None,
         help="time N steps (plus 2 untimed warmup) and exit; writes no checkpoint",
     )
+    parser.add_argument(
+        "--speed",
+        default="",
+        help=f"comma-separated speed switches to turn on: {sorted(SPEED_SWITCHES)}",
+    )
+    parser.add_argument(
+        "--grad-check",
+        type=int,
+        default=0,
+        help="A/B the --candidate switches against --speed for N interleaved repeats and exit",
+    )
+    parser.add_argument("--candidate", default="", help="speed switches for --grad-check")
     parser.add_argument(
         "--profile-step",
         action="store_true",
@@ -742,6 +819,8 @@ def main() -> int:
     tok, model = load_reader()
     model = model.to("cuda")
     reader_hashes = freeze_reader(model)
+    speed = {x for x in args.speed.split(",") if x}
+    apply_speed(model, speed)
     encoder_attn = "eager"
     encoder = K3VisionEncoder(
         weights=str(K3_WEIGHTS),
@@ -828,6 +907,22 @@ def main() -> int:
         return 0
 
     trainer = make_trainer(args.lr)
+
+    if args.grad_check:
+        candidate = {x for x in args.candidate.split(",") if x}
+        result = grad_check(trainer, model, speed, candidate, args.grad_check)
+        result["peak_gpu_memory_mb"] = round(torch.cuda.max_memory_allocated() / 2**20, 1)
+        record = build_record(
+            Path("experiments/m1_speed/grad_check"),
+            f"M1 speed gate: {sorted(candidate)} vs {sorted(speed)}",
+            config_for_record(),
+            runtime_facts(model, trainer.projector, spec),
+        )
+        record.write()
+        record.append_metric({"event": "m1_grad_check", **result})
+        print(json.dumps(result, indent=2), flush=True)
+        check_frozen(model, reader_hashes)
+        return 0
 
     if args.debug_logits or args.debug_generations:
         # Fail fast: the diagnostics run after training, so a wiring error there

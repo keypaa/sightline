@@ -1,0 +1,37 @@
+arch_list: ['sm_75', 'sm_80', 'sm_86', 'sm_90', 'sm_100', 'sm_120']
+device: NVIDIA A10 memory_gb: 23.7
+output_scale: 0.179983
+{
+  "baseline": [],
+  "candidate": [
+    "compile_reader"
+  ],
+  "repeats": 4,
+  "baseline_losses": [
+    21.232345581054688,
+    21.232345581054688,
+    21.232345581054688,
+    21.232345581054688
+  ],
+  "candidate_losses": [
+    21.19171142578125,
+    21.19171142578125,
+    21.19171142578125,
+    21.19171142578125
+  ],
+  "grad_noise_floor_rel": 0.007261494640260935,
+  "grad_cross_rel": 0.22480016946792603,
+  "loss_rel": 0.001913785507979616,
+  "baseline_step_s": 6.2251,
+  "candidate_step_s": 4.7979,
+  "speedup": 0.2293,
+  "gate": {
+    "grad": false,
+    "loss": false,
+    "speed": true,
+    "pass": false
+  },
+  "peak_gpu_memory_mb": 12932.1
+}
+
+{"exit_code": 0}

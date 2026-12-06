@@ -1,7 +1,7 @@
 # DECISION-0058: M1 step-time ceiling, reader freeze, and run-to-run determinism
 
 Date: 2026-12-06
-Status: accepted for the freeze; open for the definition of "identical"
+Status: accepted
 Work package: M1 speed (branch `m1-lr-controls-fix`)
 
 ## Freeze the reader in tools/run_m1.py
@@ -68,7 +68,44 @@ baseline. The owner chooses the definition (open item below).
   projector's SHA-256).
 - `--profile-step` adds a one-step GPU kernel table.
 
-## Open items
-- [U] What "identical" means for speed changes. Owner: project owner. Options:
-  (a) deterministic mode, then bitwise identity per change; (b) statistical
-  equivalence. Closing step: the owner's choice recorded here.
+## Definition of "identical" (owner delegated the choice, 2026-12-06)
+Bitwise identity is not checkable, because the baseline itself is not bitwise
+reproducible. Deterministic mode would slow the baseline and reject nearly every
+remaining speedup. So a speed change is accepted against the baseline's own
+noise. The thresholds below were frozen before any candidate was measured.
+
+`run_m1 --grad-check K --candidate <switches>` runs this check. It computes one
+step's loss and unclipped projector gradient (`Trainer.loss_and_grad`, the train
+step's own code path) K times each for the baseline and the candidate,
+interleaved in one process on the same weights and batch. A change passes when
+all three hold:
+1. **Gradient:** the largest relative L2 difference between a candidate gradient
+   and a baseline gradient is at most 2x the baseline's own largest pairwise
+   difference (its noise floor). If the floor is exactly 0, the bound is 1e-3.
+2. **Loss:** the step loss differs by at most 1e-3 relative.
+3. **Speed:** the candidate is at least 3% faster (median over repeats 2 to K).
+   The two repeat probes differed by 2.2%.
+
+Each change ships behind a switch in `sightline.speed` and is tested on its own.
+The accumulated stack is checked once more by held-out accuracy and controls on
+the next full training run. That check is the real end-to-end test; the gate
+only screens changes.
+
+## Optimisation log
+| # | Change | Gate result | step_s (A10) |
+|---|---|---|---|
+| 0 | baseline 367bcdd | n/a | 8.269 |
+| 1 | freeze reader | CPU test only (before the gate existed) | 6.396 |
+| 2 | `fused_rmsnorm` (F.rms_norm) | **fail**: grad 4.1% vs floor 0.94% (bound 1.9%); loss 1.5e-4; 13.4% faster | 5.543 (probe) |
+| 2b | `fused_rmsnorm`, autocast off inside | **fail**: grad 4.0% vs floor 0.57%; loss unchanged from 2, so autocast was not the cause | (5.63 in-process) |
+| 3 | `compile_reader` (inductor) | **fail**: grad 22.5% vs floor 0.73%; loss 1.9e-3; 22.9% faster | (4.80 in-process) |
+
+All runs are on the Modal A10 at seed 0, `--lr 3e-5 --micro-batch 8`, with 4
+interleaved repeats. Outputs are in `experiments/m1_speed/`. [V] The rejected
+switches stay in `sightline.speed`, off by default, so they can be re-tested.
+
+Reading [I]: any kernel that rounds bf16 activations differently moves the
+step-0 gradient by more than the atomic-accumulation noise. The noise-floor gate
+therefore rejects every fusion. Whether a 4 to 22% move matters depends on how
+far the bf16 baseline already sits from an fp32 reference, which has not been
+measured. [U]

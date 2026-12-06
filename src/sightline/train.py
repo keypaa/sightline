@@ -93,19 +93,17 @@ class Trainer:
         self.step = 0
         self.losses: list[float] = []
 
-    def train_step(self) -> None:
-        started = time.perf_counter()
-        self.model.eval()
-        self.projector.train()
-        self.optimizer.zero_grad()
-
-        total_loss = 0.0
-        start = self.step * self.micro_batches_per_step
+    def _indices(self, step: int) -> list[int]:
+        start = step * self.micro_batches_per_step
         if self.cycle:
             start = start % len(self.batches)
-            indices = [(start + i) % len(self.batches) for i in range(self.micro_batches_per_step)]
-        else:
-            indices = range(start, start + self.micro_batches_per_step)
+            return [(start + i) % len(self.batches) for i in range(self.micro_batches_per_step)]
+        return list(range(start, start + self.micro_batches_per_step))
+
+    def _accumulate(self, indices: list[int]) -> float:
+        """Forward and backward over one optimizer step's micro-batches; returns the loss."""
+
+        total_loss = 0.0
         autocast_enabled = self.dtype == torch.bfloat16 and self.device.type == "cuda"
         with torch.autocast(
             device_type=self.device.type, dtype=torch.bfloat16, enabled=autocast_enabled
@@ -124,6 +122,32 @@ class Trainer:
                 )
                 (loss / self.micro_batches_per_step).backward()
                 total_loss += loss.item() / self.micro_batches_per_step
+        return total_loss
+
+    def loss_and_grad(self, step: int = 0) -> tuple[float, torch.Tensor]:
+        """Loss and flattened, unclipped projector gradient for ``step``'s micro-batches.
+
+        Uses the train step's own code path and changes no state: no optimizer or
+        scheduler step, gradients zeroed afterwards. Speed changes are compared on
+        this gradient (DECISIONS/0058).
+        """
+
+        self.model.eval()
+        self.projector.train()
+        self.optimizer.zero_grad()
+        loss = self._accumulate(self._indices(step))
+        grad = torch.cat(
+            [p.grad.reshape(-1) for p in self.projector.parameters() if p.grad is not None]
+        ).clone()
+        self.optimizer.zero_grad()
+        return loss, grad
+
+    def train_step(self) -> None:
+        started = time.perf_counter()
+        self.model.eval()
+        self.projector.train()
+        self.optimizer.zero_grad()
+        total_loss = self._accumulate(self._indices(self.step))
 
         grad_norm = torch.nn.utils.clip_grad_norm_(self.projector.parameters(), self.grad_clip)
         self.grad_norms.append(grad_norm.detach())

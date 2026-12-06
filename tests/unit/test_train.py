@@ -488,3 +488,35 @@ def test_frozen_reader_gets_no_grads_and_trains_the_projector_the_same() -> None
     assert any(p.grad is not None for p in trainer.projector.parameters())
     assert trainer.losses == pytest.approx(reference.losses, rel=1e-6)
     assert_frozen(frozen, before)
+
+
+def test_loss_and_grad_matches_the_first_train_step_and_changes_nothing() -> None:
+    """The gradient check uses the train step's own code path and leaves no trace."""
+
+    batches = make_batches(seed=17, n_micro=4)
+    model = tiny_model()
+    trainer = make_trainer(model, batches)
+    before = {k: v.clone() for k, v in trainer.projector.state_dict().items()}
+
+    loss, grad = trainer.loss_and_grad(step=0)
+
+    assert trainer.step == 0
+    assert all(p.grad is None or not p.grad.any() for p in trainer.projector.parameters())
+    for k, v in trainer.projector.state_dict().items():
+        assert torch.equal(v, before[k])
+
+    captured = {}
+    original = torch.nn.utils.clip_grad_norm_
+
+    def spy(params, max_norm):
+        params = list(params)
+        captured["grad"] = torch.cat([p.grad.reshape(-1) for p in params]).clone()
+        return original(params, max_norm)
+
+    torch.nn.utils.clip_grad_norm_ = spy
+    try:
+        trainer.train(max_steps=1)
+    finally:
+        torch.nn.utils.clip_grad_norm_ = original
+    assert loss == trainer.losses[0]
+    assert torch.equal(grad, captured["grad"])

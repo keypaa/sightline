@@ -130,3 +130,15 @@ def test_identity_fingerprint_matches_identical_runs_and_catches_one_bit() -> No
         weight = b.projector.fc2.weight
         weight.view(-1).view(torch.int32)[0] ^= 1
     assert runner.identity_fingerprint(a) != runner.identity_fingerprint(b)
+
+
+def test_grad_gate_applies_the_frozen_thresholds() -> None:
+    runner = load_runner()
+    ok = runner.grad_gate(noise_floor=1e-2, cross=1.5e-2, loss_rel=1e-4, speedup=0.10)
+    assert ok == {"grad": True, "loss": True, "speed": True, "pass": True}
+    assert not runner.grad_gate(noise_floor=1e-2, cross=2.5e-2, loss_rel=0, speedup=0.1)["pass"]
+    assert not runner.grad_gate(noise_floor=1e-2, cross=0, loss_rel=2e-3, speedup=0.1)["pass"]
+    assert not runner.grad_gate(noise_floor=1e-2, cross=0, loss_rel=0, speedup=0.02)["pass"]
+    # A deterministic baseline (floor 0) falls back to an absolute 1e-3 bound.
+    assert runner.grad_gate(noise_floor=0.0, cross=5e-4, loss_rel=0, speedup=0.1)["grad"]
+    assert not runner.grad_gate(noise_floor=0.0, cross=2e-3, loss_rel=0, speedup=0.1)["grad"]
