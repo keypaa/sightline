@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import hashlib
 import io
 import json
 import random
@@ -45,6 +46,7 @@ from sightline.backbone import splice
 from sightline.config import Config, resolve_config
 from sightline.data.m1_synthetic import generate_m1_dataset
 from sightline.evaluate import first_line_answer, g1_pass, g1_report, normalise_answer
+from sightline.freezing import assert_frozen, freeze, parameter_hashes
 from sightline.generate import generate_new_tokens
 from sightline.progress import ProgressPrinter
 from sightline.projector import Projector, calibrate_output_scale
@@ -485,6 +487,74 @@ def sweep_summary(trainer, window: int = 25) -> dict:
     }
 
 
+def freeze_reader(model) -> dict[str, str]:
+    """Freeze the reader and return its parameter hashes for the after-run check.
+
+    Without this every step computed weight gradients for the whole reader, which
+    the optimizer never used (DECISIONS/0055 NOTES).
+    """
+
+    freeze(model)
+    return parameter_hashes(model)
+
+
+def check_frozen(model, hashes: dict[str, str]) -> None:
+    assert_frozen(model, hashes)
+
+
+def kernel_category(name: str) -> str:
+    lowered = name.lower()
+    if any(k in lowered for k in ("gemm", "cutlass", "xmma", "cublas", "matmul")):
+        return "matmul"
+    if any(k in lowered for k in ("flash", "fmha", "attention", "attn")):
+        return "attention"
+    if "memcpy" in lowered or "memset" in lowered:
+        return "memory"
+    return "other"
+
+
+def profile_one_step(trainer) -> dict:
+    """GPU kernel time for one training step, by category and top kernels."""
+
+    from torch.autograd import DeviceType
+    from torch.profiler import ProfilerActivity, profile
+
+    torch.cuda.synchronize()
+    with profile(activities=[ProfilerActivity.CUDA]) as prof:
+        trainer.train(max_steps=trainer.step + 1)
+        torch.cuda.synchronize()
+    rows = []
+    for event in prof.key_averages():
+        if event.device_type != DeviceType.CUDA:
+            continue
+        total_us = float(getattr(event, "device_time_total", 0.0) or 0.0)
+        if total_us > 0:
+            rows.append((total_us / 1e3, event.count, event.key))
+    rows.sort(reverse=True)
+    categories: dict[str, float] = {}
+    for ms, _, name in rows:
+        cat = kernel_category(name)
+        categories[cat] = categories.get(cat, 0.0) + ms
+    return {
+        "gpu_ms_total": round(sum(r[0] for r in rows), 1),
+        "by_category_ms": {k: round(v, 1) for k, v in sorted(categories.items())},
+        "top": [[round(ms, 1), count, name[:120]] for ms, count, name in rows[:25]],
+    }
+
+
+def identity_fingerprint(trainer) -> dict:
+    """Exact losses and a hash of the projector's bytes, for bitwise run comparison.
+
+    An optimisation is accepted only if this is unchanged (DECISIONS/0058).
+    """
+
+    digest = hashlib.sha256()
+    for name, tensor in sorted(trainer.projector.state_dict().items()):
+        digest.update(name.encode())
+        digest.update(tensor.detach().cpu().contiguous().reshape(-1).view(torch.uint8).numpy())
+    return {"losses": [float(x) for x in trainer.losses], "projector_sha256": digest.hexdigest()}
+
+
 def micro_batches_per_step(micro_batch: int, n_micro_batches: int) -> int:
     return min(TRAIN_HPARAMS["target_global_batch"] // micro_batch, n_micro_batches)
 
@@ -552,6 +622,11 @@ def main() -> int:
         type=int,
         default=None,
         help="time N steps (plus 2 untimed warmup) and exit; writes no checkpoint",
+    )
+    parser.add_argument(
+        "--profile-step",
+        action="store_true",
+        help="with --probe-steps: after timing, profile one more step and print a kernel table",
     )
     parser.add_argument(
         "--resume",
@@ -666,6 +741,7 @@ def main() -> int:
 
     tok, model = load_reader()
     model = model.to("cuda")
+    reader_hashes = freeze_reader(model)
     encoder_attn = "eager"
     encoder = K3VisionEncoder(
         weights=str(K3_WEIGHTS),
@@ -857,6 +933,10 @@ def main() -> int:
         probe["seed"] = args.seed
         probe["micro_batch"] = args.micro_batch
         probe["trim_logits"] = not args.no_trim_logits
+        probe["identity"] = identity_fingerprint(trainer)
+        if args.profile_step:
+            # After the timed steps and the fingerprint, so neither is perturbed.
+            probe["kernels"] = profile_one_step(trainer)
         record = build_record(
             Path(f"experiments/m1b_probe/micro{args.micro_batch}"),
             f"M1b probe: micro batch {args.micro_batch}, {args.probe_steps} timed steps",
@@ -987,6 +1067,10 @@ def main() -> int:
     # the run progressed; rewrite it now that the GPU time is known (one GPU).
     record.gpu_hours = round(summary["elapsed_s"] / 3600, 4)
     record.write()
+    check_frozen(model, reader_hashes)
+    record.append_metric(
+        {"event": "frozen_hash", "seed": args.seed, "ok": True, "n_tensors": len(reader_hashes)}
+    )
     record.append_metric(
         {
             "event": "m1b",

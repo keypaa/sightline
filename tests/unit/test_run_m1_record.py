@@ -77,3 +77,56 @@ def test_runtime_facts_are_read_from_the_model_and_projector() -> None:
         "projector_output_width": 64,
         "derived_at_runtime": True,
     }
+
+
+def test_freeze_reader_freezes_every_weight_and_returns_hashes() -> None:
+    import torch
+    from transformers import AutoModelForCausalLM
+
+    runner = load_runner()
+    model = AutoModelForCausalLM.from_config(
+        Qwen3Config(
+            vocab_size=64,
+            hidden_size=16,
+            intermediate_size=32,
+            num_hidden_layers=1,
+            num_attention_heads=2,
+            num_key_value_heads=1,
+            head_dim=8,
+        )
+    )
+    model.train()
+    hashes = runner.freeze_reader(model)
+    assert not model.training
+    assert not any(p.requires_grad for p in model.parameters())
+    assert set(hashes) == {name for name, _ in model.named_parameters()}
+    with torch.no_grad():
+        next(model.parameters()).add_(1.0)
+    try:
+        runner.check_frozen(model, hashes)
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError("check_frozen accepted a changed weight")
+
+
+def test_identity_fingerprint_matches_identical_runs_and_catches_one_bit() -> None:
+    """The optimisation loop accepts a change only if this fingerprint is unchanged."""
+
+    import torch
+
+    runner = load_runner()
+
+    def fake_trainer(seed: int) -> SimpleNamespace:
+        torch.manual_seed(seed)
+        projector = Projector(input_width=8, reader_width=4)
+        return SimpleNamespace(projector=projector, losses=[1.5, 0.25])
+
+    a, b = fake_trainer(0), fake_trainer(0)
+    assert runner.identity_fingerprint(a) == runner.identity_fingerprint(b)
+    assert runner.identity_fingerprint(a)["losses"] == [1.5, 0.25]
+
+    with torch.no_grad():
+        weight = b.projector.fc2.weight
+        weight.view(-1).view(torch.int32)[0] ^= 1
+    assert runner.identity_fingerprint(a) != runner.identity_fingerprint(b)

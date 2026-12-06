@@ -1,0 +1,18 @@
+arch_list: ['sm_75', 'sm_80', 'sm_86', 'sm_90', 'sm_100', 'sm_120']
+device: NVIDIA A10 memory_gb: 23.7
+output_scale: 0.179983
+{
+  "steps": 20,
+  "warmup": 2,
+  "step_s": 8.269,
+  "loss_first": 17.75727927684784,
+  "loss_last": 2.843031842261553,
+  "peak_gpu_memory_mb": 18570.6,
+  "peak_rss_mb": 9384.9,
+  "elapsed_s": 181.96,
+  "seed": 0,
+  "micro_batch": 8,
+  "trim_logits": true
+}
+
+{"exit_code": 0}

@@ -1,0 +1,180 @@
+arch_list: ['sm_75', 'sm_80', 'sm_86', 'sm_90', 'sm_100', 'sm_120']
+device: NVIDIA A10 memory_gb: 23.7
+output_scale: 0.179983
+{
+  "steps": 20,
+  "warmup": 2,
+  "step_s": 6.2547,
+  "loss_first": 17.72938483953476,
+  "loss_last": 3.7525085508823395,
+  "peak_gpu_memory_mb": 12552.1,
+  "peak_rss_mb": 9322.7,
+  "elapsed_s": 137.74,
+  "seed": 0,
+  "micro_batch": 8,
+  "trim_logits": true,
+  "identity": {
+    "losses": [
+      21.232345581054688,
+      19.782283782958984,
+      17.72938483953476,
+      17.551138937473297,
+      16.38583469390869,
+      17.62520182132721,
+      16.197666883468628,
+      16.578148543834686,
+      15.668789386749268,
+      14.745298504829407,
+      14.7299222946167,
+      14.838463604450226,
+      12.837185621261597,
+      12.510364472866058,
+      12.762506544589996,
+      11.115860342979431,
+      10.846754133701324,
+      8.544195830821991,
+      9.09500801563263,
+      6.817503854632378,
+      7.355154752731323,
+      3.7525085508823395
+    ],
+    "projector_sha256": "335163f88a97024a1f3d9f1e0273cf61d85fb0dfbe2cdbd1c99d48eee7fe190a"
+  },
+  "kernels": {
+    "gpu_ms_total": 6192.4,
+    "by_category_ms": {
+      "matmul": 3187.6,
+      "memory": 134.1,
+      "other": 2870.8
+    },
+    "top": [
+      [
+        1133.5,
+        2272,
+        "ampere_bf16_s1688gemm_bf16_128x128_ldg8_f2f_stages_32x1_nn"
+      ],
+      [
+        648.4,
+        896,
+        "ampere_bf16_s16816gemm_bf16_256x128_ldg8_f2f_stages_32x3_tn"
+      ],
+      [
+        524.9,
+        1344,
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3_tn_align8>(cutlass_80_tensorop_bf16_s16"
+      ],
+      [
+        315.8,
+        4512,
+        "void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::BinaryFunctor<float, float, f"
+      ],
+      [
+        291.1,
+        4528,
+        "void at::native::vectorized_elementwise_kernel<4, at::native::BinaryFunctor<float, float, float, at::native::binary_inte"
+      ],
+      [
+        268.1,
+        7200,
+        "void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::BinaryFunctor<c10::BFloat16, "
+      ],
+      [
+        234.7,
+        4592,
+        "void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<c10::BFloat16>, std::array<char*, 3ul> >(i"
+      ],
+      [
+        225.3,
+        1344,
+        "void at::native::vectorized_elementwise_kernel<4, at::native::BinaryFunctor<c10::BFloat16, c10::BFloat16, c10::BFloat16,"
+      ],
+      [
+        219.0,
+        896,
+        "ampere_bf16_s16816gemm_bf16_256x128_ldg8_f2f_stages_32x3_nn"
+      ],
+      [
+        206.1,
+        16,
+        "ampere_bf16_s16816gemm_bf16_128x64_ldg8_f2f_tn"
+      ],
+      [
+        202.5,
+        3744,
+        "void at::native::unrolled_elementwise_kernel<at::native::direct_copy_kernel_cuda(at::TensorIteratorBase&)::{lambda()#3}:"
+      ],
+      [
+        184.5,
+        3716,
+        "void at::native::vectorized_elementwise_kernel<4, at::native::bfloat16_copy_kernel_cuda(at::TensorIteratorBase&)::{lambd"
+      ],
+      [
+        132.6,
+        2416,
+        "Memcpy DtoD (Device -> Device)"
+      ],
+      [
+        127.5,
+        3649,
+        "void at::native::vectorized_elementwise_kernel<4, at::native::AUnaryFunctor<float, float, float, at::native::binary_inte"
+      ],
+      [
+        122.5,
+        1808,
+        "void at::native::vectorized_elementwise_kernel<4, at::native::(anonymous namespace)::pow_tensor_scalar_kernel_impl<float"
+      ],
+      [
+        114.2,
+        1002,
+        "void at::native::vectorized_elementwise_kernel<4, at::native::CUDAFunctor_add<float>, std::array<char*, 3ul> >(int, at::"
+      ],
+      [
+        112.1,
+        896,
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x256_32x3_tn_align8>(cutlass_80_tensorop_bf16_s16"
+      ],
+      [
+        106.5,
+        448,
+        "void pytorch_flash::flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel<Flash_bwd_kernel_traits<128, 64, 64, 8, 4, 2, 2, true, "
+      ],
+      [
+        87.7,
+        1792,
+        "void at::native::(anonymous namespace)::CatArrayBatchedCopy<at::native::(anonymous namespace)::OpaqueType<2u>, unsigned "
+      ],
+      [
+        82.8,
+        16,
+        "ampere_bf16_s16816gemm_bf16_64x64_sliced1x2_ldg8_f2f_stages_64x5_nn"
+      ],
+      [
+        78.7,
+        3184,
+        "void at::native::elementwise_kernel<128, 4, at::native::gpu_kernel_impl_nocast<at::native::direct_copy_kernel_cuda(at::T"
+      ],
+      [
+        78.6,
+        896,
+        "void at::native::elementwise_kernel<128, 2, at::native::gpu_kernel_impl_nocast<at::native::CUDAFunctor_add<float> >(at::"
+      ],
+      [
+        78.1,
+        1808,
+        "void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at::native::func_wrapper_t<float, at::native::sum_fun"
+      ],
+      [
+        74.6,
+        448,
+        "void at::native::vectorized_elementwise_kernel<4, at::native::(anonymous namespace)::silu_backward_kernel(at::TensorIter"
+      ],
+      [
+        71.8,
+        1808,
+        "void at::native::reduce_kernel<512, 1, at::native::ReduceOp<float, at::native::MeanOps<float, float, float, float>, unsi"
+      ]
+    ]
+  }
+}
+
+{"exit_code": 0}

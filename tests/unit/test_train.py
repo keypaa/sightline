@@ -459,3 +459,32 @@ def test_on_step_reports_the_lr_applied_at_that_step() -> None:
     trainer.train(max_steps=3)
     expected = [warmup_cosine_lr(s, 20, 10, 1e-3) for s in range(3)]
     assert seen == pytest.approx(expected, rel=1e-9)
+
+
+def test_frozen_reader_gets_no_grads_and_trains_the_projector_the_same() -> None:
+    """Freezing the reader skips its weight gradients without changing the projector's.
+
+    The projector's gradient flows through the reader's activations, not its weights,
+    so frozen and unfrozen runs give the same losses.
+    """
+
+    from sightline.freezing import assert_frozen, freeze, parameter_hashes
+
+    batches = make_batches(seed=13, n_micro=6)
+
+    unfrozen = tiny_model()
+    torch.manual_seed(0)
+    frozen = tiny_model()
+    frozen.load_state_dict(unfrozen.state_dict())
+    freeze(frozen)
+    before = parameter_hashes(frozen)
+
+    reference = make_trainer(unfrozen, batches)
+    reference.train(max_steps=3)
+    trainer = make_trainer(frozen, batches)
+    trainer.train(max_steps=3)
+
+    assert all(p.grad is None for p in frozen.parameters())
+    assert any(p.grad is not None for p in trainer.projector.parameters())
+    assert trainer.losses == pytest.approx(reference.losses, rel=1e-6)
+    assert_frozen(frozen, before)
