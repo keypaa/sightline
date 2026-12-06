@@ -1,0 +1,8 @@
+arch_list: ['sm_75', 'sm_80', 'sm_86', 'sm_90', 'sm_100', 'sm_120']
+device: NVIDIA A10 memory_gb: 23.7
+output_scale: 0.179983
+{"lr": 0.001, "elapsed_s": 1645.6, "final_loss": 0.00018195870143244974, "mean_loss_last_window": 0.00019819149736576946, "mean_grad_norm": 0.002223986955359578, "max_grad_norm": 0.005200561601668596}
+        lr      final  mean last 25   mean gnorm
+     1e-03     0.0002        0.0002    2.224e-03
+
+{"exit_code": 0}
