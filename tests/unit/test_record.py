@@ -86,3 +86,26 @@ def test_library_versions_has_core_packages() -> None:
     assert versions["python"]
     assert versions["torch"]
     assert versions["transformers"]
+
+
+def test_rewrite_keeps_created_utc_and_updates_gpu_hours(tmp_path: Path) -> None:
+    """A record written at the start and rewritten at the end keeps its start time."""
+
+    rec = RunRecord(root=tmp_path, dry_run=False)
+    first = json.loads(rec.write().read_text())
+    rec.gpu_hours = 0.25
+    rec.outcome = "finished"
+    second = json.loads(rec.write().read_text())
+    assert second["created_utc"] == first["created_utc"]
+    assert second["gpu_hours"] == 0.25
+    assert second["outcome"] == "finished"
+
+
+def test_encoder_attention_backend_is_recorded(tmp_path: Path) -> None:
+    from sightline.config import Config, resolve_config
+
+    config = resolve_config(Config())
+    config["encoder"]["attn_backend"] = "eager"
+    data = json.loads(RunRecord(root=tmp_path, dry_run=False, config=config).write().read_text())
+    assert data["encoder_attention_backend"] == "eager"
+    assert data["attention_backend"] == "sdpa"

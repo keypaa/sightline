@@ -110,7 +110,8 @@ Command:
   computed every step (the weights do not change). The frozen-hash check before
   and after training does not run in the training path.
 - `build_record` records default config values (lr 3e-4, micro-batch 8),
-  `gpu_hours` 0.0, and "sdpa" while the encoder runs "eager".
+  `gpu_hours` 0.0, and "sdpa" while the encoder runs "eager". Fixed in
+  DECISIONS/0057.
 - `--eval-only` calibrates `output_scale` before loading the checkpoint, and the
   warning says 1.0.
 - `modal/m1_train.py` and `modal/wp10_overfit.py` seed the projector init with

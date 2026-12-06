@@ -54,6 +54,15 @@ from sightline.vision_k3_encoder import K3VisionEncoder
 
 QWEN3_REVISION = "70d244cc86ccca08cf5af4e1e306ecf908b1ad5e"
 IMAGE_PAD = 151655
+# Fixed trainer hyper-parameters, shared by the trainer and the run record so the
+# record cannot drift from what ran.
+TRAIN_HPARAMS = {
+    "warmup_steps": 50,
+    "weight_decay": 0.1,
+    "betas": (0.9, 0.95),
+    "grad_clip": 1.0,
+    "target_global_batch": 128,
+}
 MODEL_ROOT = Path("artifacts/models/Qwen3-1.7B")
 K3_WEIGHTS = Path("artifacts/k3_vision_f831ab66.safetensors")
 CHAT_TEMPLATE = {
@@ -476,18 +485,56 @@ def sweep_summary(trainer, window: int = 25) -> dict:
     }
 
 
-def build_record(seed: int, outcome: str, spec: VisualSpec) -> RunRecord:
+def micro_batches_per_step(micro_batch: int, n_micro_batches: int) -> int:
+    return min(TRAIN_HPARAMS["target_global_batch"] // micro_batch, n_micro_batches)
+
+
+def run_config(args, *, n_micro_batches: int, reader_attn: str, encoder_attn: str) -> dict:
+    """The resolved config with the values this run actually used.
+
+    The Config defaults are only a starting point; the CLI overrides them, so the
+    record takes the training values from ``args`` and the attention backends from
+    the loaded modules.
+    """
+
+    config = resolve_config(Config())
+    training = config["training"]
+    training["seeds"] = [args.seed]
+    training["lr"] = [float(x) for x in args.lr_sweep.split(",")] if args.lr_sweep else args.lr
+    training["micro_batch"] = args.micro_batch
+    training["max_steps"] = args.max_steps
+    training["global_batch"] = args.micro_batch * micro_batches_per_step(
+        args.micro_batch, n_micro_batches
+    )
+    training["warmup_steps"] = TRAIN_HPARAMS["warmup_steps"]
+    training["weight_decay"] = TRAIN_HPARAMS["weight_decay"]
+    training["betas"] = list(TRAIN_HPARAMS["betas"])
+    training["grad_clip"] = TRAIN_HPARAMS["grad_clip"]
+    config["reader"]["attn_backend"] = reader_attn
+    config["encoder"]["attn_backend"] = encoder_attn
+    config["run_args"] = dict(vars(args))
+    return config
+
+
+def runtime_facts(model, projector, spec) -> dict:
+    """Dimensions read from the loaded modules, not assumed."""
+
+    return {
+        "n_visual_tokens": spec.n_tokens,
+        "reader_hidden_size": model.config.hidden_size,
+        "projector_input_width": projector.input_width,
+        "projector_hidden_width": projector.hidden_width,
+        "projector_output_width": projector.reader_width,
+        "derived_at_runtime": True,
+    }
+
+
+def build_record(root: Path, outcome: str, config: dict, runtime: dict) -> RunRecord:
     return RunRecord(
-        Path(f"experiments/m1b_train/seed{seed}"),
+        root,
         dry_run=False,
-        config=resolve_config(Config()),
-        runtime={
-            "n_visual_tokens": spec.n_tokens,
-            "reader_hidden_size": 2048,
-            "projector_hidden_width": 4096,
-            "k3_tower_width": 4096,
-            "derived_at_runtime": True,
-        },
+        config=config,
+        runtime=runtime,
         chat_template=CHAT_TEMPLATE,
         outcome=outcome,
     )
@@ -619,11 +666,12 @@ def main() -> int:
 
     tok, model = load_reader()
     model = model.to("cuda")
+    encoder_attn = "eager"
     encoder = K3VisionEncoder(
         weights=str(K3_WEIGHTS),
         device="cuda",
         dtype=torch.bfloat16,
-        attn_implementation="eager",
+        attn_implementation=encoder_attn,
     )
 
     spec = VISUAL_SPECS[args.visual_tokens]
@@ -636,6 +684,14 @@ def main() -> int:
     # The benchmark split is fixed; the order it is presented in varies per seed.
     random.Random(args.seed).shuffle(base)
 
+    def config_for_record() -> dict:
+        return run_config(
+            args,
+            n_micro_batches=len(base),
+            reader_attn=model.config._attn_implementation,
+            encoder_attn=encoder_attn,
+        )
+
     def make_trainer(lr: float) -> Trainer:
         set_seeds(args.seed)
         projector = Projector(input_width=4096, reader_width=2048)
@@ -643,13 +699,13 @@ def main() -> int:
             model,
             projector,
             base,
-            micro_batches_per_step=min(128 // args.micro_batch, len(base)),
+            micro_batches_per_step=micro_batches_per_step(args.micro_batch, len(base)),
             base_lr=lr,
-            warmup_steps=50,
+            warmup_steps=TRAIN_HPARAMS["warmup_steps"],
             max_steps=args.max_steps,
-            weight_decay=0.1,
-            betas=(0.9, 0.95),
-            grad_clip=1.0,
+            weight_decay=TRAIN_HPARAMS["weight_decay"],
+            betas=TRAIN_HPARAMS["betas"],
+            grad_clip=TRAIN_HPARAMS["grad_clip"],
             placeholder_id=IMAGE_PAD,
             device="cuda",
             dtype=torch.bfloat16,
@@ -677,7 +733,13 @@ def main() -> int:
             }
             rows.append(row)
             print(json.dumps(row), flush=True)
-        record = build_record(args.seed, f"M1b: LR sweep over {len(rows)} values", spec)
+        record = build_record(
+            Path(f"experiments/m1b_train/seed{args.seed}"),
+            f"M1b: LR sweep over {len(rows)} values",
+            config_for_record(),
+            runtime_facts(model, trainer.projector, spec),
+        )
+        record.gpu_hours = round(sum(r["elapsed_s"] for r in rows) / 3600, 4)
         record.write()
         record.append_metric({"event": "m1b_lr_sweep", "seed": args.seed, "rows": rows})
         print(f"{'lr':>10} {'final':>10} {'mean last 25':>13} {'mean gnorm':>12}")
@@ -739,7 +801,12 @@ def main() -> int:
         total=args.max_steps, every=args.progress_every, label=f"[seed {args.seed}]"
     )
     train_started = time.perf_counter()
-    record = build_record(args.seed, "M1b: training + G1 evaluation", spec)
+    record = build_record(
+        Path(f"experiments/m1b_train/seed{args.seed}"),
+        "M1b: G1 evaluation only" if args.eval_only else "M1b: training + G1 evaluation",
+        config_for_record(),
+        runtime_facts(model, trainer.projector, spec),
+    )
     record.write()
 
     def on_step(info: dict) -> None:
@@ -753,7 +820,8 @@ def main() -> int:
                     "loss": info["loss"],
                     "grad_norm": info["grad_norm"],
                     "step_s": info["step_s"],
-                    "lr": args.lr,
+                    "base_lr": args.lr,
+                    "lr_applied": info["lr"],
                 }
             )
         if fixed is not None and info["step"] % args.eval_every == 0:
@@ -789,20 +857,13 @@ def main() -> int:
         probe["seed"] = args.seed
         probe["micro_batch"] = args.micro_batch
         probe["trim_logits"] = not args.no_trim_logits
-        record = RunRecord(
+        record = build_record(
             Path(f"experiments/m1b_probe/micro{args.micro_batch}"),
-            dry_run=False,
-            config=resolve_config(Config()),
-            runtime={
-                "n_visual_tokens": spec.n_tokens,
-                "reader_hidden_size": 2048,
-                "projector_hidden_width": 4096,
-                "k3_tower_width": 4096,
-                "derived_at_runtime": True,
-            },
-            chat_template=CHAT_TEMPLATE,
-            outcome=f"M1b probe: micro batch {args.micro_batch}, {args.probe_steps} timed steps",
+            f"M1b probe: micro batch {args.micro_batch}, {args.probe_steps} timed steps",
+            config_for_record(),
+            runtime_facts(model, trainer.projector, spec),
         )
+        record.gpu_hours = round(probe["elapsed_s"] / 3600, 4)
         record.write()
         record.append_metric({"event": "m1b_probe", **probe})
         print(json.dumps(probe, indent=2))
@@ -922,8 +983,10 @@ def main() -> int:
         "max_gpu_memory_mb": round(torch.cuda.max_memory_allocated() / 1024 / 1024, 1),
     }
 
-    # run.json and metrics.jsonl were created before training so step metrics
-    # could be appended as the run progressed; nothing to write again here.
+    # run.json was written before training so step metrics could be appended as
+    # the run progressed; rewrite it now that the GPU time is known (one GPU).
+    record.gpu_hours = round(summary["elapsed_s"] / 3600, 4)
+    record.write()
     record.append_metric(
         {
             "event": "m1b",

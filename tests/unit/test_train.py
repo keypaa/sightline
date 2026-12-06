@@ -429,3 +429,33 @@ def test_resume_refuses_a_checkpoint_from_the_squared_lr_schedule() -> None:
     fresh = make_trainer(model, batches)
     with pytest.raises(ValueError, match="lr_schedule"):
         fresh.load_state_dict(state)
+
+
+@pytest.mark.filterwarnings("ignore:Detected call of:UserWarning")
+def test_on_step_reports_the_lr_applied_at_that_step() -> None:
+    """The step callback carries the LR used for the update, so metrics can show it."""
+
+    from sightline.scheduler import warmup_cosine_lr
+
+    model = tiny_model()
+    batches = make_batches(seed=11, n_micro=2)
+    projector = Projector(input_width=HIDDEN, reader_width=HIDDEN)
+    seen: list[float] = []
+    trainer = Trainer(
+        model,
+        projector,
+        batches,
+        micro_batches_per_step=1,
+        base_lr=1e-3,
+        warmup_steps=10,
+        max_steps=20,
+        weight_decay=0.1,
+        betas=(0.9, 0.95),
+        grad_clip=1.0,
+        placeholder_id=PLACEHOLDER,
+        cycle=True,
+        on_step=lambda info: seen.append(info["lr"]),
+    )
+    trainer.train(max_steps=3)
+    expected = [warmup_cosine_lr(s, 20, 10, 1e-3) for s in range(3)]
+    assert seen == pytest.approx(expected, rel=1e-9)

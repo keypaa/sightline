@@ -127,6 +127,8 @@ class Trainer:
 
         grad_norm = torch.nn.utils.clip_grad_norm_(self.projector.parameters(), self.grad_clip)
         self.grad_norms.append(grad_norm.detach())
+        # The LR this update uses; the scheduler moves it on right after.
+        lr = self.optimizer.param_groups[0]["lr"]
         self.optimizer.step()
         self.scheduler.step()
         self.losses.append(total_loss)
@@ -137,6 +139,7 @@ class Trainer:
                 {
                     "step": self.step,
                     "loss": total_loss,
+                    "lr": lr,
                     "step_s": self.step_times[-1],
                     "median_step_s": float(median(self.step_times)),
                     "grad_norm": self.recent_grad_norm()

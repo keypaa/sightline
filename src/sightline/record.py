@@ -125,6 +125,8 @@ class RunRecord:
         self.gpu_hours = gpu_hours
         self.repo = find_repo(Path(repo) if repo is not None else Path.cwd())
         self.run_id = run_id or make_run_id(self.repo)
+        # Fixed here so a record rewritten at the end of a run keeps its start time.
+        self.created_utc = datetime.now(UTC).isoformat()
         self.run_path = self.root / "run.json"
         self.metrics_path = self.root / "metrics.jsonl"
 
@@ -138,7 +140,7 @@ class RunRecord:
         return {
             "schema_version": SCHEMA_VERSION,
             "run_id": self.run_id,
-            "created_utc": datetime.now(UTC).isoformat(),
+            "created_utc": self.created_utc,
             "dry_run": self.dry_run,
             "code": git_state(self.repo),
             "config": config,
@@ -166,6 +168,7 @@ class RunRecord:
             "seeds": list(training["seeds"]),
             "environment": {**library_versions(), **cuda_info()},
             "attention_backend": reader["attn_backend"],
+            "encoder_attention_backend": encoder.get("attn_backend"),
             "dtypes": self.config["precision"],
             "metrics_path": self.metrics_path.name,
             "gpu_hours": self.gpu_hours,

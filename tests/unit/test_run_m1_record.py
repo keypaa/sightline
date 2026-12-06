@@ -1,0 +1,79 @@
+"""The M1 run record holds the values the run used, not the config defaults."""
+
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+from transformers import Qwen3Config
+
+from sightline.projector import Projector
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+TOOL = REPO_ROOT / "tools" / "run_m1.py"
+
+
+def load_runner():
+    spec = importlib.util.spec_from_file_location("run_m1_record", TOOL)
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def args(**overrides) -> SimpleNamespace:
+    base = dict(seed=1, lr=3e-5, micro_batch=16, max_steps=1000, lr_sweep=None)
+    base.update(overrides)
+    return SimpleNamespace(**base)
+
+
+def test_run_config_records_the_cli_values_not_the_defaults() -> None:
+    runner = load_runner()
+    config = runner.run_config(
+        args(), n_micro_batches=100, reader_attn="sdpa", encoder_attn="eager"
+    )
+    training = config["training"]
+    assert training["lr"] == 3e-5
+    assert training["micro_batch"] == 16
+    assert training["max_steps"] == 1000
+    assert training["seeds"] == [1]
+    assert training["warmup_steps"] == runner.TRAIN_HPARAMS["warmup_steps"]
+    assert training["global_batch"] == 16 * 8
+    assert config["reader"]["attn_backend"] == "sdpa"
+    assert config["encoder"]["attn_backend"] == "eager"
+    assert config["run_args"]["lr"] == 3e-5
+
+
+def test_run_config_global_batch_is_capped_by_the_number_of_batches() -> None:
+    runner = load_runner()
+    config = runner.run_config(
+        args(micro_batch=8), n_micro_batches=4, reader_attn="sdpa", encoder_attn="eager"
+    )
+    assert config["training"]["global_batch"] == 8 * 4
+
+
+def test_run_config_for_a_sweep_lists_every_lr() -> None:
+    runner = load_runner()
+    config = runner.run_config(
+        args(lr_sweep="1e-5,3e-5"), n_micro_batches=100, reader_attn="sdpa", encoder_attn="eager"
+    )
+    assert config["training"]["lr"] == [1e-5, 3e-5]
+
+
+def test_runtime_facts_are_read_from_the_model_and_projector() -> None:
+    runner = load_runner()
+    model = SimpleNamespace(config=Qwen3Config(hidden_size=64))
+    projector = Projector(input_width=96, reader_width=64, hidden_width=48)
+    spec = SimpleNamespace(n_tokens=7)
+    facts = runner.runtime_facts(model, projector, spec)
+    assert facts == {
+        "n_visual_tokens": 7,
+        "reader_hidden_size": 64,
+        "projector_input_width": 96,
+        "projector_hidden_width": 48,
+        "projector_output_width": 64,
+        "derived_at_runtime": True,
+    }
