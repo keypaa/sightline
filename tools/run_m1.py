@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import dataclasses
 import hashlib
 import io
 import json
@@ -607,6 +608,69 @@ def grad_check(trainer, model, baseline: set[str], candidate: set[str], repeats:
     }
 
 
+@contextlib.contextmanager
+def fp32_reference(trainer, model):
+    """Run step 0 with the reader, projector inputs and maths in fp32, then restore.
+
+    bf16 -> fp32 -> bf16 is lossless, so every weight comes back bit for bit; the
+    caller's frozen-hash check confirms it.
+    """
+
+    dtypes = {name: t.dtype for name, t in model.named_parameters()}
+    buffer_dtypes = {
+        (id(module), name): buf.dtype
+        for module in model.modules()
+        for name, buf in module._buffers.items()
+        if buf is not None
+    }
+    saved = {i: trainer.batches[i] for i in trainer._indices(0)}
+    saved_dtype = trainer.dtype
+    for i, batch in saved.items():
+        trainer.batches[i] = dataclasses.replace(batch, features=batch.features.float())
+    model.float()
+    trainer.dtype = torch.float32
+    try:
+        yield
+    finally:
+        trainer.dtype = saved_dtype
+        for i, batch in saved.items():
+            trainer.batches[i] = batch
+        for name, param in model.named_parameters():
+            param.data = param.data.to(dtypes[name])
+        for module in model.modules():
+            for name, buf in module._buffers.items():
+                key = (id(module), name)
+                if buf is not None and key in buffer_dtypes:
+                    module._buffers[name] = buf.to(buffer_dtypes[key])
+
+
+def precision_check(trainer, model, repeats: int) -> dict:
+    """Distance of bf16 and of each speed switch from an fp32 reference gradient."""
+
+    def rel(a: torch.Tensor, b: torch.Tensor) -> float:
+        return float((a - b).norm() / b.norm())
+
+    with fp32_reference(trainer, model):
+        reference = [trainer.loss_and_grad(step=0) for _ in range(repeats)]
+    ref_loss, ref_grad = reference[0]
+    result = {
+        "repeats": repeats,
+        "fp32_loss": ref_loss,
+        "fp32_self_rel": max(rel(g, ref_grad) for _, g in reference[1:]) if repeats > 1 else 0.0,
+        "variants": {},
+    }
+    for name, switches in [("bf16", set())] + [(k, {k}) for k in sorted(SPEED_SWITCHES)]:
+        apply_speed(model, switches)
+        runs = [trainer.loss_and_grad(step=0) for _ in range(repeats)]
+        result["variants"][name] = {
+            "loss": [r[0] for r in runs],
+            "loss_rel_vs_fp32": max(abs(r[0] - ref_loss) / abs(ref_loss) for r in runs),
+            "grad_rel_vs_fp32": [rel(r[1], ref_grad) for r in runs],
+        }
+    apply_speed(model, set())
+    return result
+
+
 def identity_fingerprint(trainer) -> dict:
     """Exact losses and a hash of the projector's bytes, for bitwise run comparison.
 
@@ -700,6 +764,12 @@ def main() -> int:
         help="A/B the --candidate switches against --speed for N interleaved repeats and exit",
     )
     parser.add_argument("--candidate", default="", help="speed switches for --grad-check")
+    parser.add_argument(
+        "--precision-check",
+        type=int,
+        default=0,
+        help="compare bf16 and every speed switch with an fp32 step-0 gradient, N repeats; exit",
+    )
     parser.add_argument(
         "--profile-step",
         action="store_true",
@@ -907,6 +977,21 @@ def main() -> int:
         return 0
 
     trainer = make_trainer(args.lr)
+
+    if args.precision_check:
+        result = precision_check(trainer, model, args.precision_check)
+        result["peak_gpu_memory_mb"] = round(torch.cuda.max_memory_allocated() / 2**20, 1)
+        record = build_record(
+            Path("experiments/m1_speed/precision_check"),
+            "M1 speed: bf16 and speed switches against an fp32 reference",
+            config_for_record(),
+            runtime_facts(model, trainer.projector, spec),
+        )
+        record.write()
+        record.append_metric({"event": "m1_precision_check", **result})
+        print(json.dumps(result, indent=2), flush=True)
+        check_frozen(model, reader_hashes)
+        return 0
 
     if args.grad_check:
         candidate = {x for x in args.candidate.split(",") if x}

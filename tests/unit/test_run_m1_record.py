@@ -142,3 +142,46 @@ def test_grad_gate_applies_the_frozen_thresholds() -> None:
     # A deterministic baseline (floor 0) falls back to an absolute 1e-3 bound.
     assert runner.grad_gate(noise_floor=0.0, cross=5e-4, loss_rel=0, speedup=0.1)["grad"]
     assert not runner.grad_gate(noise_floor=0.0, cross=2e-3, loss_rel=0, speedup=0.1)["grad"]
+
+
+def test_fp32_reference_runs_in_fp32_and_restores_every_bit() -> None:
+    import torch
+    from transformers import AutoModelForCausalLM
+
+    from sightline.train import Batch
+
+    runner = load_runner()
+    model = AutoModelForCausalLM.from_config(
+        Qwen3Config(
+            vocab_size=64,
+            hidden_size=16,
+            intermediate_size=32,
+            num_hidden_layers=1,
+            num_attention_heads=2,
+            num_key_value_heads=1,
+            head_dim=8,
+        )
+    ).to(torch.bfloat16)
+    before = {k: (v.dtype, v.clone()) for k, v in model.state_dict().items()}
+    buffers = {k: v.dtype for k, v in model.named_buffers()}
+    batch = Batch(
+        torch.zeros(1, 3, dtype=torch.long),
+        torch.ones(1, 2, 4, dtype=torch.bfloat16),
+        torch.zeros(1, 3, dtype=torch.long),
+    )
+    trainer = SimpleNamespace(
+        batches=[batch, batch], dtype=torch.bfloat16, _indices=lambda step: [1]
+    )
+
+    with runner.fp32_reference(trainer, model):
+        assert all(p.dtype == torch.float32 for p in model.parameters())
+        assert trainer.dtype == torch.float32
+        assert trainer.batches[1].features.dtype == torch.float32
+        assert trainer.batches[0] is batch
+
+    assert trainer.dtype == torch.bfloat16
+    assert trainer.batches[1] is batch
+    for k, v in model.state_dict().items():
+        assert v.dtype == before[k][0]
+        assert torch.equal(v, before[k][1])
+    assert {k: v.dtype for k, v in model.named_buffers()} == buffers

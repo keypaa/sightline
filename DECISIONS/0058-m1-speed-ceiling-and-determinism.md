@@ -109,3 +109,38 @@ step-0 gradient by more than the atomic-accumulation noise. The noise-floor gate
 therefore rejects every fusion. Whether a 4 to 22% move matters depends on how
 far the bf16 baseline already sits from an fp32 reference, which has not been
 measured. [U]
+
+## fp32 reference (owner asked for it, 2026-12-06) [V]
+Command: `run_m1 --seed 0 --micro-batch 4 --precision-check 3` on a Modal A10G.
+Output is in `experiments/m1_speed/04_precision_check_micro4.txt`.
+
+The reader, the projector inputs and all maths run in fp32 for step 0, then the
+weights are restored bit for bit (frozen-hash check passed). The fp32 gradient
+repeats exactly (self difference 0.0).
+
+| Variant | loss rel. to fp32 | grad rel. L2 to fp32 (3 repeats) |
+|---|---|---|
+| bf16 baseline | 1.49e-3 | 0.229, 0.232, 0.232 |
+| fused_rmsnorm | 1.34e-3 | 0.218, 0.217, 0.218 |
+| compile_reader | 3.19e-3 | 0.232, 0.232, 0.231 |
+
+Reading [I]: the bf16 baseline's step-0 gradient is already about 23% from fp32.
+Neither switch moves further from fp32 than bf16 itself. Fused RMSNorm sits
+slightly closer, and compile matches on the gradient while doubling the loss
+error, which is still under 0.5%. The 4 to 22% moves the noise-floor gate
+rejected are smaller than or equal to the error bf16 already accepts. That gate
+measured agreement with one rounding pattern, not correctness.
+
+Caveat: this is one batch, at step 0, with a random projector (loss about 19).
+The comparison should be repeated at a trained checkpoint before it is relied on.
+[U]
+
+### Proposed replacement gate (set after seeing these numbers; owner to approve)
+Accept a speed switch when, on the fp32 reference:
+1. Its worst gradient error is at most 1.10x the bf16 baseline's worst.
+2. Its loss error is at most 5e-3 relative.
+3. It is at least 3% faster.
+
+The stacked switches are then confirmed end to end by held-out accuracy and
+controls on the next full run. Under this rule both `fused_rmsnorm` and
+`compile_reader` pass.
