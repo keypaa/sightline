@@ -24,6 +24,9 @@ from sightline.backbone import splice
 from sightline.objective import IGNORE_INDEX, answer_only_loss
 from sightline.scheduler import warmup_cosine_lr
 
+# Marks checkpoints written after the squared-LR fix (DECISIONS/0055).
+LR_SCHEDULE = "multiplier"
+
 
 @dataclass(frozen=True)
 class Batch:
@@ -80,9 +83,12 @@ class Trainer:
             betas=betas,
             weight_decay=weight_decay,
         )
+        # LambdaLR multiplies the optimizer's base LR by the lambda, so the lambda
+        # is the schedule's multiplier (base 1.0). Passing base_lr here squared the
+        # LR (DECISIONS/0055).
         self.scheduler = torch.optim.lr_scheduler.LambdaLR(
             self.optimizer,
-            lambda step: warmup_cosine_lr(step, max_steps, warmup_steps, base_lr),
+            lambda step: warmup_cosine_lr(step, max_steps, warmup_steps, 1.0),
         )
         self.step = 0
         self.losses: list[float] = []
@@ -229,6 +235,7 @@ class Trainer:
             "optimizer": self.optimizer.state_dict(),
             "scheduler": self.scheduler.state_dict(),
             "step": self.step,
+            "lr_schedule": LR_SCHEDULE,
             "rng": {
                 "torch": torch.get_rng_state(),
                 "cuda": cuda_rng,
@@ -238,6 +245,11 @@ class Trainer:
         }
 
     def load_state_dict(self, state: dict[str, Any]) -> None:
+        if state.get("lr_schedule") != LR_SCHEDULE:
+            raise ValueError(
+                "checkpoint has no lr_schedule marker: it was written with the squared-LR "
+                "schedule (DECISIONS/0055) and cannot be resumed; start a fresh run"
+            )
         self.projector.load_state_dict(state["projector"])
         self.optimizer.load_state_dict(state["optimizer"])
         self.scheduler.load_state_dict(state["scheduler"])

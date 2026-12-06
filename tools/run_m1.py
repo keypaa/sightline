@@ -330,8 +330,59 @@ def answer_breakdown(examples, indices, correct) -> dict[str, float]:
     return {answer: round(sum(v) / len(v), 4) for answer, v in sorted(buckets.items())}
 
 
+def generate_text_answer(model, tok, prompt_ids, device, parser=normalise_answer):
+    """Answer from the text-only prompt (the no-tokens control), new tokens only.
+
+    ``model.generate(input_ids=...)`` returns the prompt plus the answer; decoding
+    all of it made this control score 0 regardless of the model (DECISIONS/0055).
+    """
+
+    with torch.no_grad():
+        generated = generate_new_tokens(
+            model,
+            input_ids=prompt_ids,
+            attention_mask=torch.ones_like(prompt_ids),
+            max_new_tokens=8,
+            eos_token_id=tok.eos_token_id,
+            pad_token_id=tok.pad_token_id,
+        )
+    return parser(tok.decode(generated[0], skip_special_tokens=True))
+
+
+def mismatched_partners(examples, indices, seed: int) -> dict[int, int]:
+    """Pair each example with another image whose answer differs.
+
+    A seeded permutation of the task's examples; each example takes the next one
+    in that order with a different answer. Picking the first such example in list
+    order gave almost every example the same partner (DECISIONS/0055). An example
+    is its own partner only when no other answer exists in the task.
+    """
+
+    order = list(indices)
+    random.Random(seed).shuffle(order)
+    n = len(order)
+    partners = {}
+    for position, i in enumerate(order):
+        partners[i] = i
+        for offset in range(1, n):
+            j = order[(position + offset) % n]
+            if examples[j].answer != examples[i].answer:
+                partners[i] = j
+                break
+    return partners
+
+
 def evaluate(
-    model, tok, encoder, projector, examples, device, spec: VisualSpec, parser=normalise_answer
+    model,
+    tok,
+    encoder,
+    projector,
+    examples,
+    device,
+    spec: VisualSpec,
+    parser=normalise_answer,
+    *,
+    partner_seed: int,
 ):
     features = spec.prepare(torch.cat([encoder.encode([e.image]) for e in examples], dim=0))
     blank = Image.new("RGB", (448, 448), (255, 255, 255))
@@ -361,6 +412,7 @@ def evaluate(
     for task in ("color", "shape", "count"):
         indices = [i for i, e in enumerate(examples) if e.task == task]
         correct, blank_c, mismatched_c, no_tokens_c, untrained_c = [], [], [], [], []
+        partners = mismatched_partners(examples, indices, partner_seed)
         for i in indices:
             example = examples[i]
             answer = generate_answer(
@@ -373,24 +425,13 @@ def evaluate(
             )
             blank_c.append(answer == example.answer)
 
-            j = next(
-                (k for k in indices if k != i and examples[k].answer != example.answer),
-                i,
-            )
+            j = partners[i]
             answer = generate_answer(
                 model, tok, projector, prompts[i], features[j : j + 1], device, parser
             )
             mismatched_c.append(answer == example.answer)
 
-            with torch.no_grad():
-                generated = model.generate(
-                    input_ids=text_prompts[i],
-                    max_new_tokens=8,
-                    do_sample=False,
-                    eos_token_id=tok.eos_token_id,
-                    pad_token_id=tok.pad_token_id,
-                )
-            answer = parser(tok.decode(generated[0], skip_special_tokens=True))
+            answer = generate_text_answer(model, tok, text_prompts[i], device, parser)
             no_tokens_c.append(answer == example.answer)
 
             answer = generate_answer(
@@ -411,6 +452,7 @@ def evaluate(
     return {
         "report": report,
         "g1_pass": g1_pass(report),
+        "mismatched_partner_seed": partner_seed,
         "per_task": per_task,
         "answer_breakdown": breakdown,
     }
@@ -852,7 +894,17 @@ def main() -> int:
         )
         return 0
 
-    eval_result = evaluate(model, tok, encoder, trainer.projector, split, "cuda", spec, answer_norm)
+    eval_result = evaluate(
+        model,
+        tok,
+        encoder,
+        trainer.projector,
+        split,
+        "cuda",
+        spec,
+        answer_norm,
+        partner_seed=args.seed,
+    )
     usage = resource.getrusage(resource.RUSAGE_SELF)
     summary = {
         "seed": args.seed,

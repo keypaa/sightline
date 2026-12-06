@@ -148,3 +148,62 @@ def test_filter_answer_is_case_insensitive() -> None:
     examples = [SimpleNamespace(task="color", answer="Magenta")]
 
     assert runner.filter_examples(examples, "magenta") == examples
+
+
+class IdsTok:
+    """Decodes ids to their numbers, so the test can see which tokens were decoded."""
+
+    eos_token_id = None
+    pad_token_id = 0
+
+    def decode(self, ids, skip_special_tokens: bool = True) -> str:
+        return " ".join(str(int(i)) for i in ids)
+
+
+def test_no_tokens_answer_decodes_only_the_new_tokens() -> None:
+    runner = load_runner()
+    torch.manual_seed(0)
+    model = tiny_model()
+    prompt = torch.tensor([[101, 102, 103, 104]])
+
+    answer = runner.generate_text_answer(model, IdsTok(), prompt, "cpu", parser=lambda s: s)
+
+    new = runner.generate_new_tokens(
+        model,
+        input_ids=prompt,
+        attention_mask=torch.ones_like(prompt),
+        max_new_tokens=8,
+        eos_token_id=None,
+        pad_token_id=0,
+    )
+    assert answer == IdsTok().decode(new[0])
+    assert not answer.startswith("101 102 103 104")
+
+
+def _examples(answers):
+    return [SimpleNamespace(task="color", answer=a) for a in answers]
+
+
+def test_mismatched_partners_differ_in_answer_and_vary() -> None:
+    runner = load_runner()
+    examples = _examples([f"c{i % 8}" for i in range(64)])
+    indices = list(range(64))
+
+    partners = runner.mismatched_partners(examples, indices, seed=0)
+
+    assert set(partners) == set(indices)
+    for i, j in partners.items():
+        assert j != i
+        assert examples[j].answer != examples[i].answer
+    assert len(set(partners.values())) >= len(indices) // 2
+    assert partners == runner.mismatched_partners(examples, indices, seed=0)
+    assert partners != runner.mismatched_partners(examples, indices, seed=1)
+
+
+def test_mismatched_partner_falls_back_to_self_only_without_another_answer() -> None:
+    runner = load_runner()
+    examples = _examples(["red", "red", "red"])
+
+    partners = runner.mismatched_partners(examples, [0, 1, 2], seed=0)
+
+    assert partners == {0: 0, 1: 1, 2: 2}

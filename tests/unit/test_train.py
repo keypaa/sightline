@@ -379,3 +379,53 @@ def test_load_state_dict_accepts_a_checkpoint_without_rng() -> None:
         strict=True,
     ):
         assert torch.equal(trained, restored)
+
+
+@pytest.mark.filterwarnings("ignore:Detected call of:UserWarning")
+def test_optimizer_lr_follows_the_schedule_not_its_square() -> None:
+    """The LR the optimizer applies equals warmup_cosine_lr, after LambdaLR composes it.
+
+    LambdaLR multiplies the optimizer's base LR by the lambda, so the lambda must be
+    a multiplier. Testing warmup_cosine_lr alone did not catch a squared LR.
+    """
+
+    from sightline.scheduler import warmup_cosine_lr
+
+    model = tiny_model()
+    batches = make_batches(seed=9, n_micro=2)
+    projector = Projector(input_width=HIDDEN, reader_width=HIDDEN)
+    trainer = Trainer(
+        model,
+        projector,
+        batches,
+        micro_batches_per_step=1,
+        base_lr=1e-3,
+        warmup_steps=10,
+        max_steps=100,
+        weight_decay=0.1,
+        betas=(0.9, 0.95),
+        grad_clip=1.0,
+        placeholder_id=PLACEHOLDER,
+    )
+
+    seen = {}
+    for step in range(101):
+        if step in (0, 9, 10, 100):
+            seen[step] = trainer.optimizer.param_groups[0]["lr"]
+        trainer.scheduler.step()
+
+    for step, lr in seen.items():
+        assert lr == pytest.approx(warmup_cosine_lr(step, 100, 10, 1e-3), rel=1e-9, abs=1e-15)
+
+
+def test_resume_refuses_a_checkpoint_from_the_squared_lr_schedule() -> None:
+    model = tiny_model()
+    batches = make_batches(seed=10, n_micro=4)
+    donor = make_trainer(model, batches)
+    donor.cycle = True
+    donor.train(max_steps=2)
+    state = {k: v for k, v in donor.state_dict().items() if k != "lr_schedule"}
+
+    fresh = make_trainer(model, batches)
+    with pytest.raises(ValueError, match="lr_schedule"):
+        fresh.load_state_dict(state)
