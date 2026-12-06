@@ -1,0 +1,194 @@
+arch_list: ['sm_75', 'sm_80', 'sm_86', 'sm_90', 'sm_100', 'sm_120']
+device: NVIDIA A10 memory_gb: 23.7
+output_scale: 0.179983
+[seed 0]  step 10/150  7%  loss 11.5832  8.102 s/step  elapsed 1:21  eta 18:54  gnorm 8.751e+02
+[seed 0]  step 20/150  13%  loss 1.5658  8.161 s/step  elapsed 2:43  eta 17:40  gnorm 1.082e+02
+[seed 0]  step 30/150  20%  loss 0.9305  8.185 s/step  elapsed 4:05  eta 16:22  gnorm 7.325e+01
+[seed 0]  step 40/150  27%  loss 0.9609  8.206 s/step  elapsed 5:27  eta 15:02  gnorm 5.877e+01
+[seed 0]  step 50/150  33%  loss 1.2468  8.221 s/step  elapsed 6:50  eta 13:42  gnorm 1.078e+02
+[seed 0]  step 60/150  40%  loss 0.5720  8.229 s/step  elapsed 8:12  eta 12:20  gnorm 3.460e+01
+[seed 0]  step 70/150  47%  loss 0.5519  8.234 s/step  elapsed 9:34  eta 10:58  gnorm 1.622e+01
+[seed 0]  step 80/150  53%  loss 0.3797  8.235 s/step  elapsed 10:57  eta 9:36  gnorm 2.899e+01
+[seed 0]  step 90/150  60%  loss 0.0968  8.235 s/step  elapsed 12:19  eta 8:14  gnorm 6.719e+00
+[seed 0]  step 100/150  67%  loss 0.2300  8.235 s/step  elapsed 13:42  eta 6:51  gnorm 1.437e+01
+[seed 0]  step 110/150  73%  loss 0.0538  8.233 s/step  elapsed 15:04  eta 5:29  gnorm 4.681e+00
+[seed 0]  step 120/150  80%  loss 0.0063  8.232 s/step  elapsed 16:26  eta 4:06  gnorm 6.874e-01
+[seed 0]  step 130/150  87%  loss 0.0015  8.233 s/step  elapsed 17:49  eta 2:44  gnorm 1.636e-01
+[seed 0]  step 140/150  93%  loss 0.0007  8.233 s/step  elapsed 19:11  eta 1:22  gnorm 9.544e-02
+[seed 0]  step 150/150  100%  loss 0.0008  8.232 s/step  elapsed 20:34  eta 0:00  gnorm 9.976e-02
+{
+  "seed": 0,
+  "max_steps": 150,
+  "micro_batch": 8,
+  "trim_logits": true,
+  "eval_split": "test",
+  "parser": "exact",
+  "eval_limit": 96,
+  "final_loss": 0.0008309450931847095,
+  "loss_every_100": [
+    21.232345581054688,
+    0.28198127867653966
+  ],
+  "eval": {
+    "report": {
+      "color": {
+        "correct": 1.0,
+        "chance": 0.125,
+        "controls": {
+          "blank": 0.0,
+          "mismatched": 0.0,
+          "no_tokens": 0.0
+        },
+        "control_intervals": {
+          "blank": [
+            0.0,
+            0.113517091390478
+          ],
+          "mismatched": [
+            0.0,
+            0.113517091390478
+          ],
+          "no_tokens": [
+            0.0,
+            0.113517091390478
+          ]
+        },
+        "control_within_chance": {
+          "blank": true,
+          "mismatched": true,
+          "no_tokens": true
+        },
+        "controls_within_chance": true,
+        "best_control": "blank",
+        "vision_minus_blind": 1.0,
+        "mcnemar": {
+          "b": 0,
+          "c": 30,
+          "p": 1.862645149230957e-09
+        },
+        "bootstrap": {
+          "mean": 1.0,
+          "lo": 1.0,
+          "hi": 1.0
+        },
+        "untrained": 0.0
+      },
+      "shape": {
+        "correct": 0.8125,
+        "chance": 0.25,
+        "controls": {
+          "blank": 0.34375,
+          "mismatched": 0.0625,
+          "no_tokens": 0.0
+        },
+        "control_intervals": {
+          "blank": [
+            0.20410233354328552,
+            0.5168922649121406
+          ],
+          "mismatched": [
+            0.017310203195157234,
+            0.2014746724800358
+          ],
+          "no_tokens": [
+            0.0,
+            0.1071827150573635
+          ]
+        },
+        "control_within_chance": {
+          "blank": true,
+          "mismatched": true,
+          "no_tokens": true
+        },
+        "controls_within_chance": true,
+        "best_control": "blank",
+        "vision_minus_blind": 0.46875,
+        "mcnemar": {
+          "b": 0,
+          "c": 15,
+          "p": 6.103515625e-05
+        },
+        "bootstrap": {
+          "mean": 0.46875,
+          "lo": 0.28125,
+          "hi": 0.65625
+        },
+        "untrained": 0.0
+      },
+      "count": {
+        "correct": 0.47058823704719543,
+        "chance": 0.2,
+        "controls": {
+          "blank": 0.0,
+          "mismatched": 0.14705882966518402,
+          "no_tokens": 0.0
+        },
+        "control_intervals": {
+          "blank": [
+            0.0,
+            0.10151790621961015
+          ],
+          "mismatched": [
+            0.06449346382626417,
+            0.30128388174051957
+          ],
+          "no_tokens": [
+            0.0,
+            0.10151790621961015
+          ]
+        },
+        "control_within_chance": {
+          "blank": true,
+          "mismatched": true,
+          "no_tokens": true
+        },
+        "controls_within_chance": true,
+        "best_control": "mismatched",
+        "vision_minus_blind": 0.3235294073820114,
+        "mcnemar": {
+          "b": 1,
+          "c": 12,
+          "p": 0.00341796875
+        },
+        "bootstrap": {
+          "mean": 0.3235294117647059,
+          "lo": 0.14705882352941177,
+          "hi": 0.5
+        },
+        "untrained": 0.0
+      }
+    },
+    "g1_pass": true,
+    "answer_breakdown": {
+      "color": {
+        "blue": 1.0,
+        "cyan": 1.0,
+        "green": 1.0,
+        "magenta": 1.0,
+        "orange": 1.0,
+        "purple": 1.0,
+        "red": 1.0,
+        "yellow": 1.0
+      },
+      "shape": {
+        "circle": 0.3333,
+        "diamond": 1.0,
+        "square": 1.0,
+        "triangle": 1.0
+      },
+      "count": {
+        "1": 0.8,
+        "2": 0.125,
+        "3": 0.8571,
+        "4": 0.5,
+        "5": 0.0
+      }
+    }
+  },
+  "elapsed_s": 1310.49,
+  "peak_rss_mb": 9501.6,
+  "max_gpu_memory_mb": 18570.6
+}
+
+{"exit_code": 0}
+exit 0

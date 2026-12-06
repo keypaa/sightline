@@ -57,6 +57,8 @@ Why: a hypothesis that can be killed for 13 minutes should never be allowed to
 consume a 2048-step run.
 
 ### Seed-0-style training converges at `--lr 1e-3`, not at `3e-4`
+
+> **2026-12-06: unreliable, see DECISIONS/0055.** Every run here trained at about base_lr squared (LambdaLR applied base_lr twice), so "1e-3" peaked at about 1e-6 and "3e-4" at about 9e-8. Re-run before relying on any LR conclusion.
 300 steps at 1e-3 reached a final loss of **0.023** (mean 0.98 over the last 25);
 the 2048-step run at 3e-4 oscillated between 0.33 and 4.0 and never settled.
 **[V]**
@@ -68,6 +70,8 @@ single low loss value is not convergence — 0.02 was one step, not the average.
 resumable and made diagnostics cheap to re-ask. **[V]**
 
 ### Colour and shape generalise at LR 1e-3 with real seeding
+
+> **2026-12-06: unreliable, see DECISIONS/0055.** Every run here trained at about base_lr squared (LambdaLR applied base_lr twice), so "1e-3" peaked at about 1e-6 and "3e-4" at about 9e-8. Re-run before relying on any LR conclusion.
 Seed 0, 2048 steps, held-out test: colour **0.8125** (chance 0.125), shape
 **0.8066** (chance 0.25), all controls 0.000. Val: colour 0.697, shape 0.625.
 Both are *higher* on test than on val. **[V]**
