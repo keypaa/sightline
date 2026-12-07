@@ -103,8 +103,10 @@ class CliCaller:
     def args(self, image_path: Path | None, prompt: str) -> list[str]:
         archived = ["--archived"] if self.program == "opencode" else []
         image = ["--file", str(image_path)] if image_path is not None else []
+        # The prompt goes before --file: kilo's --file takes every value after it,
+        # so a trailing prompt was read as a second file (live call, 2026-12-07).
         head = [self.program, "run", *archived, "--format", "json", "--model", self.model]
-        return head + image + [prompt]
+        return head + [prompt] + image
 
     def __call__(self, image_path: Path | None, prompt: str) -> str:
         try:

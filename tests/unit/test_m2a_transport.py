@@ -103,21 +103,24 @@ def test_opencode_calls_are_archived_and_carry_the_image(monkeypatch, tmp_path: 
     assert CliCaller("opencode/hy4-flash-free", timeout=7)(image, "prompt") == "Red."
     assert captured["args"] == [
         "opencode", "run", "--archived", "--format", "json",
-        "--model", "opencode/hy4-flash-free", "--file", str(image), "prompt",
+        "--model", "opencode/hy4-flash-free", "prompt", "--file", str(image),
     ]  # fmt: skip
     assert captured["timeout"] == 7
 
 
-def test_a_kilo_model_runs_through_kilo_without_archived(monkeypatch) -> None:
-    """DECISIONS/0049's second verifier is served by kilo, which has no --archived flag."""
+def test_a_kilo_model_runs_through_kilo_without_archived(monkeypatch, tmp_path: Path) -> None:
+    """0049's second verifier is served by kilo, which has no --archived flag, and whose
+    --file takes every later value: the prompt must come before it."""
 
     captured = fake_cli(monkeypatch)
+    image = tmp_path / "a.png"
+    image.write_bytes(b"x")
 
-    CliCaller("kilo/particle-ai/particle-1:free")(None, "prompt")
+    CliCaller("kilo/particle-ai/particle-1:free")(image, "prompt")
 
     assert captured["args"] == [
         "kilo", "run", "--format", "json",
-        "--model", "kilo/particle-ai/particle-1:free", "prompt",
+        "--model", "kilo/particle-ai/particle-1:free", "prompt", "--file", str(image),
     ]  # fmt: skip
 
 

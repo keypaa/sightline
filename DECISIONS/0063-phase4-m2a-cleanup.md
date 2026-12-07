@@ -52,10 +52,18 @@
 - **Tests:** every M2a test passes except `test_no_kilo_rows_remain_in_the_20k_tree`. That test is unchanged on this branch; it fails because this machine's untracked 20k tree has no `fetched.jsonl` [V]. `ruff check` and `ruff format --check` are clean; `test_repo_limits.py` passes.
 - No `verdicts.jsonl` exists on this machine, so the old and new gate numbers on the 0052 verdicts are not compared here [U]. They no longer gate anything (above).
 
+## Live verifier calls (2026-12-07, owner's OK) [V]
+- Test claim: COCO 000000506045, "White (refrigerator)", plus a planted twin, "Red (refrigerator)".
+- **opencode/hy4-flash-free:** emits `step_start`, `text` and `step_finish` events, exit 0. It answered `true` for the real claim ("white exterior doors and interior shelves") and `false` for the planted one ("white, not red").
+- **kilo** exposed one bug, now fixed:
+  - its `--file` takes every value after it, so the trailing prompt was read as a second file ("File not found: You are checking…");
+  - `CliCaller` now puts the prompt before `--file` for both programs;
+  - a test pins the order, and opencode was re-run live with the new order.
+
 ## Open items
-- **[U] kilo's JSON events and the Particle-1 model id.** Whether `kilo run --format json` emits the same `text`/`error`/`step_finish` events as opencode, and whether `kilo/particle-ai/particle-1:free` is the id kilo accepts.
+- **[U] Particle-1 through kilo is not reachable from this machine.** `kilo auth list` shows 0 credentials, and `kilo run` answers "Model not found: kilo/particle-ai/particle-1:free".
   - Owner: project owner.
-  - Closing step: one live kilo call and one live opencode call on one image, with the owner's OK, before the re-judge.
+  - Closing step: sign in to kilo (`kilo auth login`), then find the model id with `kilo models | grep -i particle`. If it differs from 0049's `kilo/particle-ai/particle-1:free`, the id change goes in a new record. Then one live call, before the re-judge.
 
 ## NOTES (out of scope)
 - COCO images are fetched over plain http (`build_m2a.py`), and `images.py` writes straight to the final path, not via a temporary file.
