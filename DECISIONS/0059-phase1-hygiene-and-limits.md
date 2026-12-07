@@ -77,6 +77,17 @@ records and reports that cite those files stay unchanged, as history.
   `corpus_manifest`). [V]
 - No-regression probe through `run_tool`: see "Regression probe" below.
 
+## Regression probe
+Command: `python3 modal/run_tool.py -- run_m1 --seed 0 --lr 3e-5 --micro-batch 8 --probe-steps 20`
+on a Modal A10G, from commit 4fad691. Output: `experiments/phase1/regression_probe_final.txt`.
+- Step-1 loss 21.232345581054688, bit-identical to the pre-refactor value. [V]
+- Median step 6.389 s vs 6.276 s before: +1.8%, within the 3% bound. [V]
+- Peak GPU memory 12,552 MB, unchanged. [V]
+- An earlier 5-step probe through `run_tool` (`regression_probe_run_tool.txt`) also gave
+  21.232345581054688 and 6.348 s. [V]
+- Losses after step 1 differ between runs, as expected from the non-deterministic
+  backward (DECISIONS/0058). [V]
+
 ## Open items
 - [U] Whether `zenno/.initialized` and `zenno/config.json` should be committed or
   ignored. Owner: project owner.
