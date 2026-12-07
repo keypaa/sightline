@@ -50,7 +50,7 @@ Low loss, valid syntax or high exact match on a small set does not show that the
 - **Environment:** `uv sync` (Python 3.12, torch 2.13 + cu130).
 - **Tests:** `pytest tests/unit/test_<area>.py`. Pick the narrowest file: the full unit suite loads real Qwen3 weights and has used 7 GB+ of RAM. GPU conformance tests run with `pytest -m slow`.
 - **Lint:** `ruff check src tests tools modal` and `ruff format --check src tests tools modal`.
-- **Modal** (A10G, same code path as local): `python3 modal/run_tool.py -- <tool> [args]`. `<tool>` is any `tools/<tool>.py`, or `pytest`.
+- **Modal** (A10G, same code path as local): `python3 modal/run_tool.py [--fetch] -- <tool> [args]`. `<tool>` is any `tools/<tool>.py`, or `pytest`. `--fetch` copies the run's new `experiments/` files back.
 - **Train / evaluate / measure:** `PYTHONPATH=src python tools/train.py configs/m1_qwen3_k3.json --mode <mode> [--set key=value ...]`. Modes: `train`, `resume`, `eval`, `probe`, `sweep`, `precision`. A run is one JSON config (`sightline.config`): reader, tower (`k3`, `k26`), projector (`mlp2`), data, training, eval, probe. Change a value with `--set`, e.g. `--set training.seed=1`; never edit code to change a run.
 - **G1 report:** `PYTHONPATH=src python tools/g1_report.py` writes `reports/g1.md`. It exits 0 only when G1 passes.
 - **Tower extraction:** `tools/extract_k3_vision.py` uses range requests only; never download a full checkpoint. Its `--help` and the manifests in `docs/manifests/` give the pins.
