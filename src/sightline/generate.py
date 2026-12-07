@@ -11,6 +11,8 @@ from typing import Protocol
 
 import torch
 
+from sightline.backbone import splice
+
 
 class GenerationModel(Protocol):
     def generate(self, *args, **kwargs) -> torch.Tensor: ...
@@ -52,3 +54,26 @@ def generate_new_tokens(
         pad_token_id=pad_token_id,
     )
     return generated[:, input_ids.shape[1] :]
+
+
+def generate_with_image(
+    reader, projector, prompt_ids: torch.Tensor, features: torch.Tensor, max_new_tokens: int
+) -> str:
+    """Project the tower features, splice them over the placeholders, decode greedily.
+
+    The one path from image features to text: G1 evaluation and ``SightlineVLM``
+    both call it, so the shipped model answers exactly as it was evaluated.
+    """
+
+    with torch.no_grad():
+        visual = projector(features.float())
+        embeds = splice(prompt_ids, visual, reader.placeholder_id, reader.embedding)
+        generated = generate_new_tokens(
+            reader.model,
+            inputs_embeds=embeds,
+            attention_mask=torch.ones_like(prompt_ids),
+            max_new_tokens=max_new_tokens,
+            eos_token_id=reader.tok.eos_token_id,
+            pad_token_id=reader.tok.pad_token_id,
+        )
+    return reader.decode(generated[0])

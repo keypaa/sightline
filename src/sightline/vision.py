@@ -24,6 +24,7 @@ from PIL import Image
 from safetensors.torch import load_file
 
 from sightline.config import TowerConfig
+from sightline.io import file_sha256
 
 ALLOWED_ATTENTION = ("eager", "flash_attention_2")
 
@@ -98,6 +99,21 @@ def _tower_state(weights: str | Path) -> dict[str, torch.Tensor]:
     return {k[len(prefix) :]: v for k, v in state.items() if k.startswith(prefix)}
 
 
+def tower_weights(cfg: TowerConfig, download=None) -> Path:
+    """The local weights file, else the pinned hub copy with its SHA-256 checked (0065)."""
+
+    local = Path(cfg.weights)
+    if local.exists() or cfg.hub_repo is None:
+        return local
+    if download is None:
+        from huggingface_hub import hf_hub_download as download
+    path = Path(download(cfg.hub_repo, local.name, revision=cfg.hub_revision))
+    digest = file_sha256(path)
+    if digest != cfg.sha256:
+        raise RuntimeError(f"{path}: SHA-256 {digest} does not match the pinned {cfg.sha256}")
+    return path
+
+
 def load_tower(cfg: TowerConfig, device="cpu") -> VisionTower:
     if cfg.name not in TOWERS:
         raise ValueError(f"unknown tower {cfg.name!r}; choose from {sorted(TOWERS)}")
@@ -110,7 +126,7 @@ def load_tower(cfg: TowerConfig, device="cpu") -> VisionTower:
     )
     vt_config._attn_implementation = cfg.attn_backend
     model = code.package.MoonViT3dPretrainedModel(vt_config)
-    missing, unexpected = model.load_state_dict(_tower_state(cfg.weights), strict=False)
+    missing, unexpected = model.load_state_dict(_tower_state(tower_weights(cfg)), strict=False)
     if missing or unexpected:
         raise RuntimeError(f"tower weights: {len(missing)} missing, {len(unexpected)} unexpected")
     preprocessor = json.loads((code_dir / "preprocessor_config.json").read_text())

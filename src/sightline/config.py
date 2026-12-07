@@ -58,9 +58,17 @@ class TowerConfig:
     dtype: str = "bfloat16"
     attn_backend: str = "eager"
     canvas: int = 448
+    # Where to fetch the weights when the local file is missing; the hash is checked.
+    hub_repo: str | None = None
+    hub_revision: str | None = None
+    sha256: str | None = None
 
     def __post_init__(self) -> None:
         _dtype("tower.dtype", self.dtype)
+        require(
+            self.hub_repo is None or (self.hub_revision is not None and self.sha256 is not None),
+            "tower.hub_repo needs tower.hub_revision and tower.sha256",
+        )
         require(self.canvas > 0, f"tower.canvas must be positive, got {self.canvas}")
 
 
@@ -132,9 +140,22 @@ class EvalConfig:
     # Print N expected-vs-generated answers instead of the full G1 evaluation.
     debug_generations: int = 0
     after_train: bool = True
+    # Checkpoint selection (DECISIONS/0065): score this split every N steps, keep the
+    # best projector, stop after `patience` scores without a new best. None: off.
+    select_split: str | None = None
+    select_size: int = 240
+    patience: int = 5
 
     def __post_init__(self) -> None:
         require(self.split in ALLOWED_SPLITS, f"eval.split must be one of {ALLOWED_SPLITS}")
+        require(
+            self.select_split in (None, "train", "val"),
+            f"eval.select_split must be null, train or val, got {self.select_split!r}",
+        )
+        require(
+            self.select_split is None or (self.every > 0 and self.patience > 0),
+            "eval.select_split needs eval.every > 0 and eval.patience > 0",
+        )
 
 
 @dataclass(frozen=True)
@@ -174,6 +195,16 @@ class Config:
     @property
     def checkpoint(self) -> Path:
         return Path("artifacts") / self.run_name / f"seed{self.training.seed}" / "projector.pt"
+
+    @property
+    def best_checkpoint(self) -> Path:
+        """The selected projector when ``eval.select_split`` is set."""
+
+        return self.checkpoint.with_name("best.pt")
+
+    @property
+    def evaluated_checkpoint(self) -> Path:
+        return self.best_checkpoint if self.eval.select_split else self.checkpoint
 
 
 def _convert(target: Any, value: Any) -> Any:

@@ -18,9 +18,8 @@ from dataclasses import dataclass
 import torch
 from PIL import Image
 
-from sightline.backbone import splice
 from sightline.evaluate import g1_pass, g1_report, normalise_answer
-from sightline.generate import generate_new_tokens
+from sightline.generate import generate_new_tokens, generate_with_image
 from sightline.reader import Reader
 
 MAX_NEW_TOKENS = 8
@@ -97,10 +96,8 @@ class Answerer:
         return self.parser(self.reader.decode(generated[0]))
 
     def with_image(self, projector, prompt_ids: torch.Tensor, features: torch.Tensor) -> str:
-        with torch.no_grad():
-            visual = projector(features.float())
-            embeds = splice(prompt_ids, visual, self.reader.placeholder_id, self.reader.embedding)
-            return self._decode(inputs_embeds=embeds, attention_mask=torch.ones_like(prompt_ids))
+        text = generate_with_image(self.reader, projector, prompt_ids, features, MAX_NEW_TOKENS)
+        return self.parser(text)
 
     def text_only(self, prompt_ids: torch.Tensor) -> str:
         """New tokens only: decoding the prompt too made this control score 0 (0055)."""

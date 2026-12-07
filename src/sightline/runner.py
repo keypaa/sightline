@@ -28,6 +28,7 @@ from sightline.progress import ProgressPrinter
 from sightline.projector import build_projector, calibrate_output_scale
 from sightline.reader import Reader, load_reader
 from sightline.record import RunRecord
+from sightline.selection import Selection
 from sightline.speed import apply_speed, eager
 from sightline.train import Trainer
 from sightline.vision import VisionTower, load_tower
@@ -236,6 +237,11 @@ class StepHook:
         self.s, self.trainer, self.record, self.t = s, trainer, record, t
         self.progress = ProgressPrinter(t.max_steps, t.progress_every, label=f"[seed {t.seed}]")
         self.fixed = FixedEval.build(s) if s.cfg.eval.every > 0 else None
+        self.select = (
+            Selection.build(s.cfg, s.reader, s.tower, s.dataset, s.device)
+            if s.cfg.eval.select_split
+            else None
+        )
         self.answerer = g1.Answerer(s.reader)
         self.started = time.perf_counter()
 
@@ -250,6 +256,8 @@ class StepHook:
             self.record.append_metric({"event": "m1b_step", "seed": self.t.seed, **info})
         if self.fixed is not None and self.due(step, self.s.cfg.eval.every):
             self.score(step, info["loss"])
+        if self.select is not None and self.due(step, self.s.cfg.eval.every):
+            self.choose(step)
         if self.due(step, self.t.save_every) and step != self.t.max_steps:
             self.trainer.save_checkpoint(self.s.cfg.checkpoint)
             say(f"[seed {self.t.seed}]  checkpoint at step {step}/{self.t.max_steps}")
@@ -264,6 +272,17 @@ class StepHook:
         self.record.append_metric({**event, "loss": loss})
         say(f"[seed {self.t.seed}]  acc {json.dumps(accuracy)} at step {step}")
 
+    def choose(self, step: int) -> None:
+        with eager(self.s.reader.model):
+            event = self.select.score(self.answerer, self.trainer.projector, step)
+        self.record.append_metric({**event, "seed": self.t.seed})
+        mark = "  new best" if event["new_best"] else ""
+        say(f"[seed {self.t.seed}]  {event['split']} score {event['score']:.4f} at {step}{mark}")
+        if self.select.selector.stop:
+            self.trainer.stop = True
+            best = self.select.selector.best_step
+            say(f"[seed {self.t.seed}]  patience exhausted; best step {best}")
+
 
 def load_projector_weights(trainer: Trainer, path: Path) -> None:
     """Load a checkpoint's projector for evaluation; old ones predate output scaling."""
@@ -276,6 +295,23 @@ def load_projector_weights(trainer: Trainer, path: Path) -> None:
     trainer.step = state["step"]
 
 
+def resume_from_checkpoint(s: Session, trainer: Trainer, hook: StepHook) -> None:
+    if hook.select is not None:
+        raise SystemExit("resume: not supported with eval.select_split (0065); rerun")
+    if not s.cfg.checkpoint.exists():
+        raise SystemExit(f"resume: no checkpoint at {s.cfg.checkpoint}")
+    trainer.load_checkpoint(s.cfg.checkpoint)
+    say(f"resumed at step {trainer.step}/{s.cfg.training.max_steps}")
+
+
+def take_selected(s: Session, trainer: Trainer, record: RunRecord, select: Selection) -> None:
+    """Record the selection curve, then put the selected projector in place for G1."""
+
+    summary = {"split": select.split, "trained_steps": trainer.step, **select.selector.summary()}
+    record.append_metric({"event": "select_result", "seed": s.cfg.training.seed, **summary})
+    load_projector_weights(trainer, s.cfg.best_checkpoint)
+
+
 def train(s: Session, *, resume: bool = False) -> dict | None:
     trainer = s.trainer()
     record = s.record(s.cfg.experiment_dir, "training + G1 evaluation", trainer.projector)
@@ -286,21 +322,21 @@ def train(s: Session, *, resume: bool = False) -> dict | None:
                 g1.Answerer(s.reader), s.tower, trainer.projector, s.dataset.train, 1
             )
         say("diagnostic self-check ok")
-    trainer.on_step = StepHook(s, trainer, record)
+    trainer.on_step = hook = StepHook(s, trainer, record)
     if resume:
-        if not s.cfg.checkpoint.exists():
-            raise SystemExit(f"resume: no checkpoint at {s.cfg.checkpoint}")
-        trainer.load_checkpoint(s.cfg.checkpoint)
-        say(f"resumed at step {trainer.step}/{s.cfg.training.max_steps}")
+        resume_from_checkpoint(s, trainer, hook)
     trainer.train()
     trainer.save_checkpoint(s.cfg.checkpoint)
+    if hook.select is not None:
+        take_selected(s, trainer, record, hook.select)
     return after_training(s, trainer, record)
 
 
 def evaluate(s: Session) -> dict | None:
     trainer = s.trainer()
-    load_projector_weights(trainer, s.cfg.checkpoint)
-    record = s.record(s.cfg.experiment_dir, "G1 evaluation only", trainer.projector)
+    load_projector_weights(trainer, s.cfg.evaluated_checkpoint)
+    # Its own directory, so the training record survives (0062 NOTES).
+    record = s.record(s.cfg.experiment_dir / "eval", "G1 evaluation only", trainer.projector)
     return after_training(s, trainer, record)
 
 

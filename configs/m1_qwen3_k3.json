@@ -21,7 +21,10 @@
     "weights": "artifacts/k3_vision_f831ab66.safetensors",
     "dtype": "bfloat16",
     "attn_backend": "eager",
-    "canvas": 448
+    "canvas": 448,
+    "hub_repo": null,
+    "hub_revision": null,
+    "sha256": null
   },
   "projector": {
     "name": "mlp2",
@@ -61,7 +64,10 @@
     "limit": null,
     "every": 0,
     "debug_generations": 0,
-    "after_train": true
+    "after_train": true,
+    "select_split": null,
+    "select_size": 240,
+    "patience": 5
   },
   "probe": {
     "steps": 20,
