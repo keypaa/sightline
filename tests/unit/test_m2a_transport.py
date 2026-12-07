@@ -108,9 +108,8 @@ def test_opencode_calls_are_archived_and_carry_the_image(monkeypatch, tmp_path: 
     assert captured["timeout"] == 7
 
 
-def test_a_kilo_model_runs_through_kilo_without_archived(monkeypatch, tmp_path: Path) -> None:
-    """0049's second verifier is served by kilo, which has no --archived flag, and whose
-    --file takes every later value: the prompt must come before it."""
+def test_a_kilo_gateway_model_also_runs_through_opencode(monkeypatch, tmp_path: Path) -> None:
+    """0049's second verifier is a kilo-gateway model, called through opencode (owner)."""
 
     captured = fake_cli(monkeypatch)
     image = tmp_path / "a.png"
@@ -119,7 +118,7 @@ def test_a_kilo_model_runs_through_kilo_without_archived(monkeypatch, tmp_path: 
     CliCaller("kilo/particle-ai/particle-1:free")(image, "prompt")
 
     assert captured["args"] == [
-        "kilo", "run", "--format", "json",
+        "opencode", "run", "--archived", "--format", "json",
         "--model", "kilo/particle-ai/particle-1:free", "prompt", "--file", str(image),
     ]  # fmt: skip
 

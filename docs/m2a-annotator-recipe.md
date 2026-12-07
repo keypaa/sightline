@@ -17,8 +17,8 @@ fetched.jsonl → conversations.jsonl → claims.jsonl → verdicts.jsonl
 ```
 
 Each row carries the identity of what produced it. `claim_id` is a content hash and
-joins every layer. One annotator (Qwen3.6-27B-FP8), two verifiers (hy4-flash through
-opencode, Particle-1 through kilo; DECISIONS/0049, 0063), one blind reader (hy4-flash),
+joins every layer. One annotator (Qwen3.6-27B-FP8), two verifiers (hy4-flash and SubQ
+Savant 1.4, both through opencode; DECISIONS/0049, 0064), one blind reader (hy4-flash),
 one human review. The corpus splits (`build_m2a.py manifest`) run after `decontaminate`
 and exclude every image it flagged.
 

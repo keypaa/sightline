@@ -27,9 +27,10 @@ from sightline.m2a.claims import (
 from sightline.m2a.ids import now_iso
 from sightline.m2a.transport import TransportError
 
-# Two verifiers from families other than the annotator (DECISIONS/0049 item 3; the
-# owner confirmed both on 2026-12-07, DECISIONS/0063). kilo serves Particle-1.
-VERIFIERS = ("opencode/hy4-flash-free", "kilo/particle-ai/particle-1:free")
+# Two verifiers from families other than the annotator (DECISIONS/0049 item 3). The
+# second is SubQ Savant 1.4 instead of Particle-1 (owner, DECISIONS/0064): faster,
+# and Particle-1 dropped calls in the live check. Both run through opencode.
+VERIFIERS = ("opencode/hy4-flash-free", "opencode/subq-savant-1.4-free")
 
 # The blind reader answers without the image. DECISIONS/0053 chose the first
 # verifier's model for it: the same model, a different job.

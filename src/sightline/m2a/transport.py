@@ -1,6 +1,6 @@
 """The CLI transport and the circuit breaker for scripted model calls.
 
-The CLI transport (``CliCaller``: opencode or kilo) serves the verifiers and the
+The CLI transport (``CliCaller``, through opencode) serves the verifiers and the
 blind reader; the HTTP one (``local_transport.LocalVLLM``) serves the annotator.
 Two guards matter in a long run:
 
@@ -87,26 +87,22 @@ def parse_cli_events(stdout: str, returncode: int) -> tuple[str, dict[str, Any] 
 
 
 class CliCaller:
-    """Call one model through its CLI (opencode or kilo), with an optional image.
+    """Call one model through the opencode CLI, with an optional image.
 
-    The program follows the model's provider: ``kilo/...`` runs through kilo, any
-    other model through opencode. Only opencode has ``--archived``, which keeps the
-    scripted sessions out of the session list. Every failure becomes a
-    ``TransportError`` (or ``RateLimited``), so the pool's guard sees it.
+    Every provider goes through opencode, the kilo gateway included (owner,
+    2026-12-07): a ``kilo/...`` model is an opencode model id. Each
+    call is archived, so scripted sessions stay out of the session list. Every
+    failure becomes a ``TransportError`` (or ``RateLimited``), so the guard sees it.
     """
 
     def __init__(self, model: str, *, timeout: int = 300) -> None:
         self.model = model
         self.timeout = timeout
-        self.program = "kilo" if model.startswith("kilo/") else "opencode"
 
     def args(self, image_path: Path | None, prompt: str) -> list[str]:
-        archived = ["--archived"] if self.program == "opencode" else []
-        image = ["--file", str(image_path)] if image_path is not None else []
-        # The prompt goes before --file: kilo's --file takes every value after it,
-        # so a trailing prompt was read as a second file (live call, 2026-12-07).
-        head = [self.program, "run", *archived, "--format", "json", "--model", self.model]
-        return head + [prompt] + image
+        # The prompt goes before --file, which may take every value after it.
+        head = ["opencode", "run", "--archived", "--format", "json", "--model", self.model]
+        return head + [prompt] + (["--file", str(image_path)] if image_path is not None else [])
 
     def __call__(self, image_path: Path | None, prompt: str) -> str:
         try:
@@ -114,12 +110,12 @@ class CliCaller:
                 self.args(image_path, prompt), capture_output=True, text=True, timeout=self.timeout
             )
         except (subprocess.TimeoutExpired, FileNotFoundError) as error:
-            raise TransportError(f"{self.program} call failed: {error}") from error
+            raise TransportError(f"opencode call failed: {error}") from error
         text, _ = parse_cli_events(result.stdout, result.returncode)
         # A 200 with no text is a failed call, not a cautious verdict. Recording it
         # as can't-tell would hide a broken transport behind a plausible answer.
         if not text:
-            raise TransportError(f"{self.program} returned no text")
+            raise TransportError("opencode returned no text")
         return text
 
 

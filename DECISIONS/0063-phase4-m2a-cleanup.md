@@ -21,13 +21,13 @@
    - Corpus files are still never edited, so the 0047 contract holds.
 
 ### Transports: three CLI and HTTP call paths become two
-- **`sightline.m2a.transport.CliCaller`:** the program follows the model's provider; a `kilo/...` model runs through kilo, any other through opencode. Only opencode gets `--archived`; kilo has no such flag (`kilo run --help`, kilo 7.8.43) [V].
+- **`sightline.m2a.transport.CliCaller`:** every model runs through `opencode run --archived`, kilo-gateway models included (owner, 2026-12-07).
   - A timeout, a missing binary or an empty reply now raises `TransportError`, so the guard sees it. This also fixes the verifier-timeout crash, where the exception escaped the breaker.
 - **`local_transport.LocalVLLM`** (HTTP) is unchanged in behaviour.
 - `verifier_transport.py` and `cli_call` are deleted.
 
 ### The gate back at DECISIONS/0049 (owner decision, 2026-12-07: two verifiers)
-- `VERIFIERS = ("opencode/hy4-flash-free", "kilo/particle-ai/particle-1:free")` (0049 item 3).
+- `VERIFIERS` lists two models (0049 item 3); the second was changed by DECISIONS/0064.
 - The contradicted-rate bound is the 97.5th percentile of a cluster bootstrap by image: 10,000 resamples, seed 0 (0049 item 9). The per-claim Wilson bound is still reported beside it, as `contradiction_rate_wilson_upper_95`, for context only.
   - On a synthetic set where whole images are either contradicted or clean, the bootstrap bound is wider than Wilson, as it should be [V, `test_m2a_gate.py`].
 - **The existing verdicts (0052, hy4 only) do not count toward the gate.** The judge sample is re-judged with both verifiers before the gate is read. That is an owner run on the free tiers.
@@ -53,17 +53,17 @@
 - No `verdicts.jsonl` exists on this machine, so the old and new gate numbers on the 0052 verdicts are not compared here [U]. They no longer gate anything (above).
 
 ## Live verifier calls (2026-12-07, owner's OK) [V]
-- Test claim: COCO 000000506045, "White (refrigerator)", plus a planted twin, "Red (refrigerator)".
-- **opencode/hy4-flash-free:** emits `step_start`, `text` and `step_finish` events, exit 0. It answered `true` for the real claim ("white exterior doors and interior shelves") and `false` for the planted one ("white, not red").
-- **kilo** exposed one bug, now fixed:
-  - its `--file` takes every value after it, so the trailing prompt was read as a second file ("File not found: You are checking…");
-  - `CliCaller` now puts the prompt before `--file` for both programs;
-  - a test pins the order, and opencode was re-run live with the new order.
+Test claim: COCO 000000506045, "White (refrigerator)", plus a planted twin, "Red (refrigerator)".
+- **opencode/hy4-flash-free:** emits `step_start`, `text` and `step_finish` events, exit 0. It answered `true` for the real claim and `false` for the planted one.
+- **kilo:** a first attempt ran the kilo CLI and exposed a bug: its `--file` takes every value after it, so a trailing prompt was read as a second file. The prompt now comes before `--file`.
+- **Every model now runs through opencode** (owner, 2026-12-07), kilo-gateway models included. `CliCaller` has one program. opencode lists `kilo/particle-ai/particle-1:free`, the id 0049 names [V, `opencode models`].
+- **Particle-1 through opencode:**
+  - the planted claim → `false` ("white, not red");
+  - the real claim: one call needed two internal retries; the next dropped the connection (`ECONNRESET`), which was recorded as an error row, not a verdict.
+- The second verifier became SubQ Savant 1.4; see DECISIONS/0064.
 
 ## Open items
-- **[U] Particle-1 through kilo is not reachable from this machine.** `kilo auth list` shows 0 credentials, and `kilo run` answers "Model not found: kilo/particle-ai/particle-1:free".
-  - Owner: project owner.
-  - Closing step: sign in to kilo (`kilo auth login`), then find the model id with `kilo models | grep -i particle`. If it differs from 0049's `kilo/particle-ai/particle-1:free`, the id change goes in a new record. Then one live call, before the re-judge.
+none (the second verifier's live check is in 0064)
 
 ## NOTES (out of scope)
 - COCO images are fetched over plain http (`build_m2a.py`), and `images.py` writes straight to the final path, not via a temporary file.

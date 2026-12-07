@@ -347,4 +347,4 @@ def test_an_empty_completion_is_an_error_not_a_cant_tell():
 def test_both_0049_verifiers_judge_by_default():
     from sightline.m2a.judge import VERIFIERS
 
-    assert VERIFIERS == ("opencode/hy4-flash-free", "kilo/particle-ai/particle-1:free")
+    assert VERIFIERS == ("opencode/hy4-flash-free", "opencode/subq-savant-1.4-free")
