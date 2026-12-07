@@ -88,7 +88,10 @@ One seed is a product, not a G1 sign-off. The model card says so and points to 0
   - `test_runner`: selection end to end, best step evaluated, eval record kept, resume refused;
   - `test_export`: tensors byte-identical after export and load, config equal, missing or wrong-shape tensor refused, hash mismatch refused, model answers equal to `Answerer.with_image`, tower hub fallback and hash check.
 - `ruff` is clean and `test_repo_limits` passes.
-- **No-regression probe:** see NOTES.
+- **No-regression probe** (Modal A10G, commit af5ce51, `configs/m1_qwen3_k3.json`, seed 0, micro-batch 8, no speed switches; `experiments/phase5/regression_probe.txt`):
+  - step-1 loss 21.232345581054688, bit-identical to phases 1–3 [V];
+  - median step 6.368 s against 6.273 s in phase 3, +1.5%, within the 3% bound [V].
+  - From step 2 the losses vary between runs, as in every earlier probe. Step 2 was 19.810, 19.830, 19.829 and 19.838 in phases 1–3, and is 19.790 now [V]. The likely cause is non-deterministic GPU reductions in the backward pass [I]. Probe mode does not use any code changed here except the trainer's stop flag, which is always false in this mode [V].
 
 ## NOTES
 - **[I] Val selection may not track count on test.** The val count question ("How many shapes do you see?") is a question, like train's. The test question ("Count the shapes.") is a command. A count score that is good on val may not carry over to test. The count fix is a separate pre-registered decision (0062 NOTES).
