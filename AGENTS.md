@@ -51,6 +51,7 @@ Low loss, valid syntax or high exact match on a small set does not show that the
 - **Lint:** `ruff check src tests tools modal` and `ruff format --check src tests tools modal`.
 - **Modal** (A10G, same code path as local): `python3 modal/run_tool.py [--fetch] -- <tool> [args]`. `<tool>` is any `tools/<tool>.py`, or `pytest`. `--fetch` copies the run's new `experiments/` files back.
 - **Train / evaluate / measure:** `PYTHONPATH=src python tools/train.py configs/m1_qwen3_k3.json --mode <mode> [--set key=value ...]`. Modes: `train`, `resume`, `eval`, `probe`, `sweep`, `precision`. A run is one JSON config (`sightline.config`): reader, tower (`k3`, `k26`), projector (`mlp2`), data, training, eval, probe. Change a value with `--set`, e.g. `--set training.seed=1`; never edit code to change a run.
+- **Export:** `PYTHONPATH=src python tools/export.py <config> --set training.seed=N --out exports/<name>` writes a model directory; `--check <dir>` must reproduce the run's G1 item by item (DECISIONS/0065). Load it with `sightline.vlm.SightlineVLM.from_pretrained`.
 - **G1 report:** `PYTHONPATH=src python tools/g1_report.py` writes `reports/g1.md`. It exits 0 only when G1 passes.
 - **Tower extraction:** `tools/extract_k3_vision.py` uses range requests only; never download a full checkpoint. Its `--help` and the manifests in `docs/manifests/` give the pins.
 
