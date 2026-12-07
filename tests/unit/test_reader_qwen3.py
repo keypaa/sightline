@@ -12,6 +12,9 @@ from sightline.reader import Reader, load_tokenizer
 MODEL_ROOT = Path(__file__).resolve().parents[2] / "artifacts" / "models" / "Qwen3-1.7B"
 GOLDEN = Path(__file__).parent / "golden" / "qwen3-1p7b_prompt.txt"
 GOLDEN_SHA256 = "1d91a8fec65d03716b986d047a50d68711028dd97f742f687ef69bee7379c454"
+INSTRUCTED = Path(__file__).parent / "golden" / "qwen3-1p7b_prompt_instructed.txt"
+INSTRUCTED_SHA256 = "005616d7da395ad237863c1b1a3bd62e4d943fc22e768d7d6b5e816a10aa6001"
+INSTRUCTION = "\nAnswer with one word or number."  # DECISIONS/0068
 
 pytestmark = pytest.mark.skipif(
     not (MODEL_ROOT / "config.json").exists(),
@@ -102,3 +105,24 @@ def test_text_only_forward_smoke() -> None:
         out = model(**batch)
     assert out.logits.shape == (1, batch["input_ids"].shape[1], 151936)
     assert torch.isfinite(out.logits).all()
+
+
+def test_instructed_prompt_golden_string() -> None:
+    r = reader(answer_instruction=INSTRUCTION)
+    rendered = r.render(r.user_content("Count the shapes.", 2))
+    assert rendered == INSTRUCTED.read_text()
+    assert hashlib.sha256(rendered.encode()).hexdigest() == INSTRUCTED_SHA256
+
+
+def test_an_empty_instruction_leaves_the_prompt_unchanged() -> None:
+    r = reader()
+    assert r.user_content("What color?", 3) == "<|image_pad|>" * 3 + "What color?"
+
+
+def test_the_instruction_reaches_every_prompt_and_keeps_the_placeholders() -> None:
+    plain, instructed = reader(), reader(answer_instruction=INSTRUCTION)
+    for n_visual in (256, 0):  # with the image, and the no-tokens control
+        ids = instructed.prompt_ids("Count the shapes.", n_visual, "cpu")
+        assert int((ids == 151655).sum()) == n_visual
+        assert "Answer with one word or number." in instructed.tok.decode(ids[0])
+        assert ids.shape[1] > plain.prompt_ids("Count the shapes.", n_visual, "cpu").shape[1]
