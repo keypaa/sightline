@@ -1,0 +1,23 @@
+{"accuracy": {"color": 0.0}, "event": "m1b_acc", "loss": 4.619773745536804, "seed": 0, "step": 25}
+{"accuracy": {"color": 1.0}, "event": "m1b_acc", "loss": 0.13542651943862438, "seed": 0, "step": 50}
+{"accuracy": {"color": 1.0}, "event": "m1b_acc", "loss": 0.0015128961822483689, "seed": 0, "step": 75}
+{"accuracy": {"color": 1.0}, "event": "m1b_acc", "loss": 3.276831102994038e-05, "seed": 0, "step": 100}
+{"accuracy": {"color": 1.0}, "event": "m1b_acc", "loss": 1.0585031759546837e-05, "seed": 0, "step": 125}
+{"accuracy": {"color": 1.0}, "event": "m1b_acc", "loss": 6.236372428247705e-06, "seed": 0, "step": 150}
+{"accuracy": {"color": 1.0}, "event": "m1b_acc", "loss": 4.5484122210837086e-06, "seed": 0, "step": 175}
+{"accuracy": {"color": 1.0}, "event": "m1b_acc", "loss": 3.4117776976927416e-06, "seed": 0, "step": 200}
+{"accuracy": {"color": 1.0}, "event": "m1b_acc", "loss": 2.439471188608877e-06, "seed": 0, "step": 225}
+{"accuracy": {"color": 1.0}, "event": "m1b_acc", "loss": 1.8109523978182551e-06, "seed": 0, "step": 250}
+{"accuracy": {"color": 1.0}, "event": "m1b_acc", "loss": 1.31757056465176e-06, "seed": 0, "step": 275}
+{"accuracy": {"color": 1.0}, "event": "m1b_acc", "loss": 9.676931824742496e-07, "seed": 0, "step": 300}
+{"accuracy": {"color": 1.0}, "event": "m1b_acc", "loss": 7.09806201371066e-07, "seed": 0, "step": 325}
+{"accuracy": {"color": 1.0}, "event": "m1b_acc", "loss": 5.106069735916208e-07, "seed": 0, "step": 350}
+{"accuracy": {"color": 1.0}, "event": "m1b_acc", "loss": 4.085709264245452e-07, "seed": 0, "step": 375}
+{"accuracy": {"color": 1.0}, "event": "m1b_acc", "loss": 3.2229527846538986e-07, "seed": 0, "step": 400}
+{"accuracy": {"color": 1.0}, "event": "m1b_acc", "loss": 2.603666544587213e-07, "seed": 0, "step": 425}
+{"accuracy": {"color": 1.0}, "event": "m1b_acc", "loss": 2.1841388786469906e-07, "seed": 0, "step": 450}
+{"accuracy": {"color": 1.0}, "event": "m1b_acc", "loss": 2.110036696478801e-07, "seed": 0, "step": 475}
+{"accuracy": {"color": 1.0}, "event": "m1b_acc", "loss": 2.1476356337757352e-07, "seed": 0, "step": 500}
+{"event": "g1_raw", "per_task": {"color": {"blank": [false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false], "correct": [true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true], "mismatched": [false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false], "no_tokens": [false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false], "untrained": [false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false]}}, "seed": 0}
+{"event": "frozen_hash", "n_tensors": 310, "ok": true}
+{"answer_breakdown": {"color": {"blue": 1.0, "cyan": 1.0, "green": 1.0, "magenta": 1.0, "orange": 1.0, "purple": 1.0, "red": 1.0, "yellow": 1.0}}, "eval_split": "test", "event": "g1", "g1_pass": false, "parser": "exact", "report": {"color": {"best_control": "blank", "bootstrap": {"hi": 1.0, "lo": 1.0, "mean": 1.0}, "chance": 0.125, "control_intervals": {"blank": [0.0, 0.1071827150573635], "mismatched": [0.0, 0.1071827150573635], "no_tokens": [0.0, 0.1071827150573635]}, "control_within_chance": {"blank": true, "mismatched": true, "no_tokens": true}, "controls": {"blank": 0.0, "mismatched": 0.0, "no_tokens": 0.0}, "controls_within_chance": true, "correct": 1.0, "mcnemar": {"b": 0, "c": 32, "p": 4.656612873077393e-10}, "untrained": 0.0, "vision_minus_blind": 1.0}}, "seed": 0}
