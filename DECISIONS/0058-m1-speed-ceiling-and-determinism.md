@@ -135,7 +135,7 @@ Caveat: this is one batch, at step 0, with a random projector (loss about 19).
 The comparison should be repeated at a trained checkpoint before it is relied on.
 [U]
 
-### Proposed replacement gate (set after seeing these numbers; owner to approve)
+### Replacement gate (proposed after seeing these numbers; adopted by the owner 2026-12-07)
 Accept a speed switch when, on the fp32 reference:
 1. Its worst gradient error is at most 1.10x the bf16 baseline's worst.
 2. Its loss error is at most 5e-3 relative.
@@ -144,3 +144,35 @@ Accept a speed switch when, on the fp32 reference:
 The stacked switches are then confirmed end to end by held-out accuracy and
 controls on the next full run. Under this rule both `fused_rmsnorm` and
 `compile_reader` pass.
+
+**Adopted 2026-12-07** by the owner. Coded as `run_m1.fp32_gate` (1.10x, 5e-3)
+and reported per variant by `--precision-check`. Speed comes from
+`--probe-steps 20` at micro-batch 8. The noise-floor gate above is retired;
+its rejections stand as measurements, not verdicts. Each new switch, and the
+stack, goes through this gate before it is used in a run that counts.
+
+## Speed stack under the adopted gate (2026-12-07) [V]
+fp32 gate, `--precision-check 3 --candidate compile_reader,fused_rmsnorm` at
+micro-batch 4 (`experiments/m1_speed/05_precision_stack.txt`):
+
+| Variant | loss rel. to fp32 | worst grad rel. to fp32 | gate |
+|---|---|---|---|
+| bf16 baseline | 1.49e-3 | 0.231 | n/a |
+| compile_reader | 2.11e-3 | 0.224 | pass |
+| fused_rmsnorm | 1.34e-3 | 0.217 | pass |
+| both | 2.11e-3 | 0.224 | pass |
+
+Speed, from `--probe-steps 30` at micro-batch 8. The probe now reports median and
+max step time (`06_*.txt`):
+- Baseline: median 6.276 s per step, peak memory 12.55 GB.
+- compile_reader: median 4.780 s per step, 24% faster, peak memory 11.39 GB.
+  One timed step took 79.7 s, a recompile for a new sequence length. M1 has
+  three lengths, so this is a one-off cost of about 4 min per run. [I]
+- compile + fused_rmsnorm: GPU kernel time 4.80 s against 4.73 s for compile
+  alone (`05_probe_*.txt`). The fused norm adds nothing once inductor fuses the
+  graph.
+
+**Decision: the M1 speed stack is `--speed compile_reader`.** Fused RMSNorm is
+dropped because it is redundant under compile. Matmuls now take 4.1 s of the
+4.7 s of GPU time per step, against a 3.0 s matmul ceiling. Inductor's matmuls
+are slower than eager's 3.3 s. [V] That is the next lead for speed. [U]

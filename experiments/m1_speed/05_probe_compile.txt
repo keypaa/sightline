@@ -1,0 +1,180 @@
+arch_list: ['sm_75', 'sm_80', 'sm_86', 'sm_90', 'sm_100', 'sm_120']
+device: NVIDIA A10 memory_gb: 23.7
+output_scale: 0.179983
+{
+  "steps": 20,
+  "warmup": 2,
+  "step_s": 7.9455,
+  "loss_first": 17.785414218902588,
+  "loss_last": 3.0238123685121536,
+  "peak_gpu_memory_mb": 11394.8,
+  "peak_rss_mb": 9795.8,
+  "elapsed_s": 301.3,
+  "seed": 0,
+  "micro_batch": 8,
+  "trim_logits": true,
+  "identity": {
+    "losses": [
+      21.191665649414062,
+      19.760523796081543,
+      17.785414218902588,
+      17.499915063381195,
+      16.45031040906906,
+      17.473100662231445,
+      15.91092586517334,
+      15.743178904056549,
+      14.87053108215332,
+      13.957428574562073,
+      14.20741355419159,
+      13.681845963001251,
+      12.026963889598846,
+      10.96828493475914,
+      11.11527132987976,
+      9.920452654361725,
+      9.404997169971466,
+      6.346708118915558,
+      7.453371077775955,
+      5.18037049472332,
+      5.71224918961525,
+      3.0238123685121536
+    ],
+    "projector_sha256": "26390e02386b8b5687beb9ed5c8b1a7fe5e79d8fb5c4f9bcf35d89ce7b26d3c3"
+  },
+  "kernels": {
+    "gpu_ms_total": 4728.9,
+    "by_category_ms": {
+      "matmul": 4110.3,
+      "memory": 10.0,
+      "other": 608.6
+    },
+    "top": [
+      [
+        1216.0,
+        2272,
+        "ampere_bf16_s1688gemm_bf16_128x128_ldg8_f2f_stages_32x1_nn"
+      ],
+      [
+        838.1,
+        448,
+        "fmha_cutlassB_bf16_aligned_64x64_k128_sm80(PyTorchMemEffAttention::AttentionBackwardKernel<cutlass::arch::Sm80, cutlass:"
+      ],
+      [
+        679.8,
+        896,
+        "ampere_bf16_s16816gemm_bf16_256x128_ldg8_f2f_stages_32x3_tn"
+      ],
+      [
+        548.4,
+        1344,
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_256x128_32x3_tn_align8>(cutlass_80_tensorop_bf16_s16"
+      ],
+      [
+        235.5,
+        896,
+        "ampere_bf16_s16816gemm_bf16_256x128_ldg8_f2f_stages_32x3_nn"
+      ],
+      [
+        205.4,
+        16,
+        "ampere_bf16_s16816gemm_bf16_128x64_ldg8_f2f_tn"
+      ],
+      [
+        143.6,
+        448,
+        "fmha_cutlassF_bf16_aligned_64x128_rf_sm80(PyTorchMemEffAttention::AttentionKernel<cutlass::bfloat16_t, cutlass::arch::Sm"
+      ],
+      [
+        123.8,
+        448,
+        "triton_poi_fused__unsafe_view_mul_silu_silu_backward_view_2"
+      ],
+      [
+        116.1,
+        896,
+        "void cutlass::Kernel2<cutlass_80_tensorop_bf16_s16816gemm_relu_bf16_128x256_32x3_tn_align8>(cutlass_80_tensorop_bf16_s16"
+      ],
+      [
+        76.2,
+        16,
+        "ampere_bf16_s16816gemm_bf16_64x64_sliced1x2_ldg8_f2f_stages_64x5_nn"
+      ],
+      [
+        74.4,
+        448,
+        "triton_poi_fused__unsafe_view_mul_silu_6"
+      ],
+      [
+        73.4,
+        448,
+        "triton_red_fused__to_copy_add_div_expand_mul_pow_sum_view_7"
+      ],
+      [
+        66.3,
+        864,
+        "triton_red_fused__to_copy__unsafe_view_add_mean_mul_pow_rsqrt_8"
+      ],
+      [
+        52.4,
+        432,
+        "triton_red_fused__to_copy_add_div_expand_mul_pow_sum_view_3"
+      ],
+      [
+        26.3,
+        896,
+        "triton_poi_fused_clone_expand_unsqueeze_3"
+      ],
+      [
+        26.0,
+        32,
+        "ampere_bf16_s1688gemm_bf16_128x128_ldg8_relu_f2f_stages_32x1_tn"
+      ],
+      [
+        25.0,
+        32,
+        "ampere_bf16_s1688gemm_bf16_128x128_ldg8_f2f_stages_32x1_nt"
+      ],
+      [
+        20.3,
+        252,
+        "triton_per_fused__to_copy__unsafe_view_add_arange_bmm_cat_clone_cos_div_expand_mul_neg_pow_sin_slice_slice_backward_sum_"
+      ],
+      [
+        17.3,
+        448,
+        "triton_poi_fused__to_copy_add_clone_squeeze_sum_transpose_view_6"
+      ],
+      [
+        15.2,
+        252,
+        "triton_per_fused__to_copy__unsafe_view_add_arange_bmm_cat_cos_expand_mean_mul_neg_pow_rsqrt_sin_slice_transpose_unsqueez"
+      ],
+      [
+        15.1,
+        196,
+        "triton_red_fused__to_copy__unsafe_view_add_arange_bmm_cat_clone_cos_div_expand_mul_neg_pow_sin_slice_slice_backward_sum_"
+      ],
+      [
+        12.9,
+        196,
+        "triton_red_fused__to_copy__unsafe_view_add_arange_bmm_cat_clone_cos_div_expand_mul_neg_pow_sin_slice_slice_backward_sque"
+      ],
+      [
+        12.5,
+        252,
+        "triton_per_fused__to_copy__unsafe_view_add_arange_bmm_cat_clone_cos_div_expand_mul_neg_pow_sin_slice_slice_backward_sque"
+      ],
+      [
+        12.5,
+        1152,
+        "void at::native::vectorized_elementwise_kernel<4, at::native::FillFunctor<c10::BFloat16>, std::array<char*, 1ul> >(int, "
+      ],
+      [
+        11.6,
+        196,
+        "triton_red_fused__to_copy__unsafe_view_add_arange_bmm_cat_cos_expand_mean_mul_neg_pow_rsqrt_sin_slice_transpose_unsqueez"
+      ]
+    ]
+  }
+}
+
+{"exit_code": 0}
