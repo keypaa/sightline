@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
+from statistics import median
 
 import pytest
 import torch
@@ -195,6 +196,9 @@ def test_probe_reports_step_time_and_memory() -> None:
     assert report["steps"] == 3
     assert report["warmup"] == 2
     assert report["step_s"] > 0.0
+    # The median resists one-off stalls such as a recompile in a timed step.
+    assert report["median_step_s"] == pytest.approx(median(list(trainer.step_times)[-3:]), abs=1e-4)
+    assert report["max_step_s"] == pytest.approx(max(list(trainer.step_times)[-3:]), abs=1e-4)
     assert report["loss_first"] == trainer.losses[2]
     assert report["loss_last"] == trainer.losses[4]
     assert report["peak_gpu_memory_mb"] is None

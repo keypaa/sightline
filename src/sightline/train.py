@@ -236,6 +236,8 @@ class Trainer:
             "steps": steps,
             "warmup": warmup,
             "step_s": round(elapsed / steps, 4),
+            "median_step_s": round(float(median(list(self.step_times)[-steps:])), 4),
+            "max_step_s": round(max(list(self.step_times)[-steps:]), 4),
             "loss_first": self.losses[first],
             "loss_last": self.losses[-1],
             "peak_gpu_memory_mb": round(
