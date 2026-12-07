@@ -28,7 +28,7 @@ from sightline.progress import ProgressPrinter
 from sightline.projector import build_projector, calibrate_output_scale
 from sightline.reader import Reader, load_reader
 from sightline.record import RunRecord
-from sightline.speed import apply_speed
+from sightline.speed import apply_speed, eager
 from sightline.train import Trainer
 from sightline.vision import VisionTower, load_tower
 
@@ -256,9 +256,10 @@ class StepHook:
 
     def score(self, step: int, loss: float) -> None:
         f = self.fixed
-        accuracy = g1.exact_match(
-            self.answerer, self.trainer.projector, f.examples, f.features, f.prompts
-        )
+        with eager(self.s.reader.model):
+            accuracy = g1.exact_match(
+                self.answerer, self.trainer.projector, f.examples, f.features, f.prompts
+            )
         event = {"event": "m1b_acc", "seed": self.t.seed, "step": step, "accuracy": accuracy}
         self.record.append_metric({**event, "loss": loss})
         say(f"[seed {self.t.seed}]  acc {json.dumps(accuracy)} at step {step}")
@@ -280,7 +281,10 @@ def train(s: Session, *, resume: bool = False) -> dict | None:
     record = s.record(s.cfg.experiment_dir, "training + G1 evaluation", trainer.projector)
     if s.cfg.eval.debug_generations:
         # Fail fast: rehearse the diagnostic once before a long run.
-        g1.debug_generations(g1.Answerer(s.reader), s.tower, trainer.projector, s.dataset.train, 1)
+        with eager(s.reader.model):
+            g1.debug_generations(
+                g1.Answerer(s.reader), s.tower, trainer.projector, s.dataset.train, 1
+            )
         say("diagnostic self-check ok")
     trainer.on_step = StepHook(s, trainer, record)
     if resume:
@@ -301,6 +305,13 @@ def evaluate(s: Session) -> dict | None:
 
 
 def after_training(s: Session, trainer: Trainer, record: RunRecord) -> dict | None:
+    """Evaluation always runs the plain reader: speed switches are for training only."""
+
+    with eager(s.reader.model):
+        return _after_training(s, trainer, record)
+
+
+def _after_training(s: Session, trainer: Trainer, record: RunRecord) -> dict | None:
     e = s.cfg.eval
     split = g1.sample_subset(list(getattr(s.dataset, e.split)), e.limit)
     answerer = g1.Answerer(s.reader)

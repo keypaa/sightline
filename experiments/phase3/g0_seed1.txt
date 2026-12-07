@@ -1,0 +1,157 @@
+fetch: wrote experiments/g0/seed1/metrics.jsonl
+fetch: wrote experiments/g0/seed1/run.json
+arch_list: ['sm_75', 'sm_80', 'sm_86', 'sm_90', 'sm_100', 'sm_120']
+device: NVIDIA A10 memory_gb: 23.7
+output_scale: 0.174027
+[seed 1]  step 10/500  2%  loss 9.5725  1.226 s/step  elapsed 2:10  eta 10:00
+[seed 1]  step 20/500  4%  loss 1.1630  1.226 s/step  elapsed 2:22  eta 9:48
+[seed 1]  acc {"color": 0.8438} at step 25
+[seed 1]  step 30/500  6%  loss 0.1387  1.227 s/step  elapsed 5:15  eta 9:36
+[seed 1]  step 40/500  8%  loss 0.0495  1.227 s/step  elapsed 5:27  eta 9:24
+[seed 1]  step 50/500  10%  loss 0.0403  1.228 s/step  elapsed 5:39  eta 9:12
+[seed 1]  acc {"color": 1.0} at step 50
+[seed 1]  step 60/500  12%  loss 0.0388  1.231 s/step  elapsed 5:53  eta 9:01
+[seed 1]  step 70/500  14%  loss 0.0052  1.233 s/step  elapsed 6:05  eta 8:50
+[seed 1]  acc {"color": 1.0} at step 75
+[seed 1]  step 80/500  16%  loss 0.0002  1.234 s/step  elapsed 6:19  eta 8:38
+[seed 1]  step 90/500  18%  loss 0.0001  1.237 s/step  elapsed 6:31  eta 8:27
+[seed 1]  step 100/500  20%  loss 0.0000  1.239 s/step  elapsed 6:44  eta 8:15
+[seed 1]  acc {"color": 1.0} at step 100
+[seed 1]  step 110/500  22%  loss 0.0000  1.240 s/step  elapsed 6:57  eta 8:03
+[seed 1]  step 120/500  24%  loss 0.0000  1.241 s/step  elapsed 7:10  eta 7:51
+[seed 1]  acc {"color": 1.0} at step 125
+[seed 1]  step 130/500  26%  loss 0.0000  1.243 s/step  elapsed 7:23  eta 7:39
+[seed 1]  step 140/500  28%  loss 0.0000  1.244 s/step  elapsed 7:36  eta 7:27
+[seed 1]  step 150/500  30%  loss 0.0000  1.247 s/step  elapsed 7:48  eta 7:16
+[seed 1]  acc {"color": 1.0} at step 150
+[seed 1]  step 160/500  32%  loss 0.0000  1.249 s/step  elapsed 8:02  eta 7:04
+[seed 1]  step 170/500  34%  loss 0.0000  1.250 s/step  elapsed 8:14  eta 6:52
+[seed 1]  acc {"color": 1.0} at step 175
+[seed 1]  step 180/500  36%  loss 0.0000  1.252 s/step  elapsed 8:28  eta 6:40
+[seed 1]  step 190/500  38%  loss 0.0000  1.252 s/step  elapsed 8:41  eta 6:28
+[seed 1]  step 200/500  40%  loss 0.0000  1.254 s/step  elapsed 8:53  eta 6:16
+[seed 1]  acc {"color": 1.0} at step 200
+[seed 1]  checkpoint at step 200/500
+[seed 1]  step 210/500  42%  loss 0.0000  1.255 s/step  elapsed 9:07  eta 6:03
+[seed 1]  step 220/500  44%  loss 0.0000  1.256 s/step  elapsed 9:20  eta 5:51
+[seed 1]  acc {"color": 1.0} at step 225
+[seed 1]  step 230/500  46%  loss 0.0000  1.257 s/step  elapsed 9:34  eta 5:39
+[seed 1]  step 240/500  48%  loss 0.0000  1.258 s/step  elapsed 9:46  eta 5:27
+[seed 1]  step 250/500  50%  loss 0.0000  1.258 s/step  elapsed 9:59  eta 5:14
+[seed 1]  acc {"color": 1.0} at step 250
+[seed 1]  step 260/500  52%  loss 0.0000  1.259 s/step  elapsed 10:13  eta 5:02
+[seed 1]  step 270/500  54%  loss 0.0000  1.258 s/step  elapsed 10:25  eta 4:49
+[seed 1]  acc {"color": 1.0} at step 275
+[seed 1]  step 280/500  56%  loss 0.0000  1.258 s/step  elapsed 10:39  eta 4:36
+[seed 1]  step 290/500  58%  loss 0.0000  1.259 s/step  elapsed 10:52  eta 4:24
+[seed 1]  step 300/500  60%  loss 0.0000  1.259 s/step  elapsed 11:04  eta 4:11
+[seed 1]  acc {"color": 1.0} at step 300
+[seed 1]  step 310/500  62%  loss 0.0000  1.260 s/step  elapsed 11:18  eta 3:59
+[seed 1]  step 320/500  64%  loss 0.0000  1.260 s/step  elapsed 11:31  eta 3:46
+[seed 1]  acc {"color": 1.0} at step 325
+[seed 1]  step 330/500  66%  loss 0.0000  1.260 s/step  elapsed 11:44  eta 3:34
+[seed 1]  step 340/500  68%  loss 0.0000  1.260 s/step  elapsed 11:57  eta 3:21
+[seed 1]  step 350/500  70%  loss 0.0000  1.260 s/step  elapsed 12:10  eta 3:09
+[seed 1]  acc {"color": 1.0} at step 350
+[seed 1]  step 360/500  72%  loss 0.0000  1.261 s/step  elapsed 12:24  eta 2:56
+[seed 1]  step 370/500  74%  loss 0.0000  1.262 s/step  elapsed 12:36  eta 2:44
+[seed 1]  acc {"color": 1.0} at step 375
+[seed 1]  step 380/500  76%  loss 0.0000  1.263 s/step  elapsed 12:50  eta 2:31
+[seed 1]  step 390/500  78%  loss 0.0000  1.264 s/step  elapsed 13:03  eta 2:19
+[seed 1]  step 400/500  80%  loss 0.0000  1.264 s/step  elapsed 13:15  eta 2:06
+[seed 1]  acc {"color": 1.0} at step 400
+[seed 1]  checkpoint at step 400/500
+[seed 1]  step 410/500  82%  loss 0.0000  1.264 s/step  elapsed 13:29  eta 1:53
+[seed 1]  step 420/500  84%  loss 0.0000  1.264 s/step  elapsed 13:42  eta 1:41
+[seed 1]  acc {"color": 1.0} at step 425
+[seed 1]  step 430/500  86%  loss 0.0000  1.264 s/step  elapsed 13:56  eta 1:28
+[seed 1]  step 440/500  88%  loss 0.0000  1.264 s/step  elapsed 14:09  eta 1:15
+[seed 1]  step 450/500  90%  loss 0.0000  1.263 s/step  elapsed 14:21  eta 1:03
+[seed 1]  acc {"color": 1.0} at step 450
+[seed 1]  step 460/500  92%  loss 0.0000  1.263 s/step  elapsed 14:35  eta 0:50
+[seed 1]  step 470/500  94%  loss 0.0000  1.263 s/step  elapsed 14:48  eta 0:37
+[seed 1]  acc {"color": 1.0} at step 475
+[seed 1]  step 480/500  96%  loss 0.0000  1.263 s/step  elapsed 15:01  eta 0:25
+[seed 1]  step 490/500  98%  loss 0.0000  1.263 s/step  elapsed 15:14  eta 0:12
+[seed 1]  step 500/500  100%  loss 0.0000  1.263 s/step  elapsed 15:27  eta 0:00
+[seed 1]  acc {"color": 1.0} at step 500
+{
+  "seed": 1,
+  "steps": 500,
+  "eval_split": "test",
+  "eval_limit": null,
+  "final_loss": 2.750025416276003e-07,
+  "loss_every_100": [
+    15.553313732147217,
+    2.7106319066660944e-05,
+    4.32002195793757e-06,
+    1.1944399318508658e-06,
+    4.03796093451092e-07
+  ],
+  "elapsed_s": 950.62,
+  "peak_rss_mb": 7677.2,
+  "max_gpu_memory_mb": 8503.4,
+  "g1_pass": false,
+  "eval": {
+    "report": {
+      "color": {
+        "correct": 1.0,
+        "chance": 0.125,
+        "controls": {
+          "blank": 0.0,
+          "mismatched": 0.0,
+          "no_tokens": 0.0
+        },
+        "control_intervals": {
+          "blank": [
+            0.0,
+            0.1071827150573635
+          ],
+          "mismatched": [
+            0.0,
+            0.1071827150573635
+          ],
+          "no_tokens": [
+            0.0,
+            0.1071827150573635
+          ]
+        },
+        "control_within_chance": {
+          "blank": true,
+          "mismatched": true,
+          "no_tokens": true
+        },
+        "controls_within_chance": true,
+        "best_control": "blank",
+        "vision_minus_blind": 1.0,
+        "mcnemar": {
+          "b": 0,
+          "c": 32,
+          "p": 4.656612873077393e-10
+        },
+        "bootstrap": {
+          "mean": 1.0,
+          "lo": 1.0,
+          "hi": 1.0
+        },
+        "untrained": 0.0
+      }
+    },
+    "g1_pass": false,
+    "answer_breakdown": {
+      "color": {
+        "blue": 1.0,
+        "cyan": 1.0,
+        "green": 1.0,
+        "magenta": 1.0,
+        "orange": 1.0,
+        "purple": 1.0,
+        "red": 1.0,
+        "yellow": 1.0
+      }
+    }
+  }
+}
+
+{"exit_code": 0}
+done 0

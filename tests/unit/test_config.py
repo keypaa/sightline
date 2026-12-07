@@ -101,3 +101,26 @@ def test_no_seed_42_in_source() -> None:
     for sub in ("src", "tools", "configs"):
         for path in (ROOT / sub).rglob("*.py"):
             assert not pattern.search(path.read_text()), path
+
+
+def test_g0_config_is_the_m1_recipe_on_the_overfit_set() -> None:
+    """DECISIONS/0061: G0 keeps the M1 recipe (LR 3e-5) and changes only data, steps, batch."""
+
+    m1 = load_config(SHIPPED).to_dict()
+    g0 = load_config(ROOT / "configs" / "g0_qwen3_k3.json").to_dict()
+    changed = {
+        (section, key)
+        for section, values in g0.items()
+        if isinstance(values, dict)
+        for key in values
+        if values[key] != m1[section][key]
+    }
+    assert changed == {
+        ("data", "name"),
+        ("training", "max_steps"),
+        ("training", "global_batch"),
+        ("eval", "every"),
+    }
+    assert (g0["run_name"], g0["data"]["name"]) == ("g0", "g0_synthetic")
+    assert (g0["training"]["max_steps"], g0["training"]["global_batch"]) == (500, 32)
+    assert g0["training"]["lr"] == m1["training"]["lr"] == 3e-5

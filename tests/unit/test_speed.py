@@ -68,3 +68,17 @@ def test_compile_switch_is_reversible(monkeypatch) -> None:
     apply_speed(model, set())
     assert "forward" not in model.__dict__
     assert torch.equal(logits(model, ids), reference)
+
+
+def test_eager_removes_every_switch_and_restores_the_same_objects() -> None:
+    from sightline.speed import apply_speed, eager
+
+    model = tiny_model()
+    apply_speed(model, {"compile_reader", "fused_rmsnorm"})
+    before = {m: m.__dict__["forward"] for m in model.modules() if "forward" in m.__dict__}
+    assert before
+    with eager(model):
+        assert not any("forward" in m.__dict__ for m in model.modules())
+    after = {m: m.__dict__["forward"] for m in model.modules() if "forward" in m.__dict__}
+    assert after == before
+    apply_speed(model, set())

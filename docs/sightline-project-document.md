@@ -444,6 +444,8 @@ At roughly 10 hours a week, M0 to M5c is about 6 to 7 months \[I\] (5 months bef
 
 **M0 complete (2026-11-15):** all WP0–WP11 done; tags wp0-done … wp11-done.
 
+**M1 complete (2026-12-07):** G1 passes on colour and shape for seeds 0–2 at the true LR; count fails, a template-transfer failure that varies by seed (DECISIONS/0062). G0 re-confirmed (DECISIONS/0061).
+
 **M0 task breakdown.** Work packages, the conformance suite, the debugging ladder and a kickoff prompt for the first coding session are in the companion document [Sightline M0: Plumbing task breakdown](https://claude.ai/artifact/8FHcv7ykwosmzLxj431don).
 
 ## 11. Repository and engineering practice

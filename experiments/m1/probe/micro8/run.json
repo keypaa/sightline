@@ -1,0 +1,146 @@
+{
+  "attention_backend": "sdpa",
+  "chat_template": {
+    "enable_thinking": false,
+    "rendered_sha256": "1d91a8fec65d03716b986d047a50d68711028dd97f742f687ef69bee7379c454",
+    "tokenizer_sha256": "d5d09f07b48c3086c508b30d1c9114bd1189145b74e982a265350c923acd8101"
+  },
+  "code": {
+    "branch": "phase3-science",
+    "commit": "3f4f4df6c17818d847eeefd1f542b7bc99c28859",
+    "dirty": true
+  },
+  "config": {
+    "data": {
+      "name": "m1_synthetic",
+      "seed": 0
+    },
+    "eval": {
+      "after_train": true,
+      "debug_generations": 0,
+      "every": 0,
+      "limit": null,
+      "split": "test"
+    },
+    "probe": {
+      "precision_repeats": 3,
+      "precision_stack": [],
+      "profile": false,
+      "steps": 20,
+      "warmup": 2
+    },
+    "projector": {
+      "calibrate_output_scale": true,
+      "hidden_width": null,
+      "name": "mlp2"
+    },
+    "reader": {
+      "attn_backend": "sdpa",
+      "chat_template_kwargs": {
+        "enable_thinking": false
+      },
+      "chat_template_sha256": {
+        "rendered_sha256": "1d91a8fec65d03716b986d047a50d68711028dd97f742f687ef69bee7379c454",
+        "tokenizer_sha256": "d5d09f07b48c3086c508b30d1c9114bd1189145b74e982a265350c923acd8101"
+      },
+      "dtype": "bfloat16",
+      "image_token": "<|image_pad|>",
+      "local_dir": "artifacts/models/Qwen3-1.7B",
+      "model_id": "Qwen/Qwen3-1.7B",
+      "revision": "70d244cc86ccca08cf5af4e1e306ecf908b1ad5e"
+    },
+    "run_name": "m1",
+    "tower": {
+      "attn_backend": "eager",
+      "canvas": 448,
+      "dtype": "bfloat16",
+      "name": "k3",
+      "revision": "f831ab66814297da540d832a5235f8e904f29d06",
+      "weights": "artifacts/k3_vision_f831ab66.safetensors"
+    },
+    "training": {
+      "autocast": "bfloat16",
+      "betas": [
+        0.9,
+        0.95
+      ],
+      "global_batch": 128,
+      "grad_clip": 1.0,
+      "log_every": 0,
+      "lr": 3e-05,
+      "max_steps": 2048,
+      "micro_batch": 8,
+      "progress_every": 10,
+      "save_every": 200,
+      "seed": 0,
+      "speed": [
+        "compile_reader"
+      ],
+      "sweep_lrs": [],
+      "track_grad_norm": false,
+      "trim_logits": true,
+      "warmup_steps": 50,
+      "weight_decay": 0.1
+    }
+  },
+  "created_utc": "2026-12-07T11:54:02.467578+00:00",
+  "dry_run": false,
+  "dtypes": {
+    "autocast": "bfloat16",
+    "optimizer_state": "float32",
+    "projector": "float32",
+    "reader": "bfloat16",
+    "tower": "bfloat16"
+  },
+  "environment": {
+    "arch_list": [
+      "sm_75",
+      "sm_80",
+      "sm_86",
+      "sm_90",
+      "sm_100",
+      "sm_120"
+    ],
+    "cuda_available": true,
+    "device_count": 1,
+    "device_name": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+    "huggingface_hub": "1.25.1",
+    "numpy": "2.5.1",
+    "python": "3.13.11",
+    "safetensors": "0.8.0",
+    "tokenizers": "0.22.2",
+    "torch": "2.13.0+cu130",
+    "transformers": "5.12.1"
+  },
+  "gpu_hours": 0.0677,
+  "metrics_path": "metrics.jsonl",
+  "models": {
+    "reader": {
+      "dtype": "bfloat16",
+      "model_id": "Qwen/Qwen3-1.7B",
+      "revision": "70d244cc86ccca08cf5af4e1e306ecf908b1ad5e"
+    },
+    "tower": {
+      "dtype": "bfloat16",
+      "name": "k3",
+      "revision": "f831ab66814297da540d832a5235f8e904f29d06",
+      "weights": "artifacts/k3_vision_f831ab66.safetensors"
+    }
+  },
+  "outcome": "probe: 20 timed steps",
+  "run_id": "20261207T115402Z-3f4f4df",
+  "runtime": {
+    "effective_global_batch": 128,
+    "micro_batches_per_step": 16,
+    "n_visual_tokens": 256,
+    "projector_hidden_width": 4096,
+    "projector_input_width": 4096,
+    "projector_output_width": 2048,
+    "reader_attn": "sdpa",
+    "reader_hidden_size": 2048,
+    "tower_attn": "eager"
+  },
+  "schema_version": "0.2",
+  "seed": 0,
+  "tower_attention_backend": "eager"
+}

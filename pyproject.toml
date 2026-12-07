@@ -15,6 +15,7 @@ dependencies = [
   "safetensors==0.8.0",
   "numpy==2.5.1",
   "huggingface-hub==1.25.1",
+  "pillow==12.3.0",
 ]
 
 [dependency-groups]
@@ -54,7 +55,6 @@ max-complexity = 5
 
 # Complexity debt (DECISIONS/0059). This list may only shrink: fix a file, then delete its line.
 [tool.ruff.lint.per-file-ignores]
-"modal/wp10_overfit.py" = ["C901"]
 "src/sightline/m2a/decontaminate.py" = ["C901"]
 "src/sightline/m2a/images.py" = ["C901"]
 "src/sightline/m2a/local_transport.py" = ["C901"]

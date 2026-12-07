@@ -7,7 +7,9 @@ number and a local number come from one code path.
     python3 modal/run_tool.py -- bench_matmul --tokens 2208
     python3 modal/run_tool.py -- pytest -m slow tests/conformance
 
-Everything after ``--`` is ``<tool> [args...]``. Local checkpoints under
+Everything after ``--`` is ``<tool> [args...]``. With ``--fetch`` before ``--``, the
+files the run wrote under experiments/ are copied back into the local tree; a
+local file that already exists is never overwritten. Local checkpoints under
 artifacts/m1 and artifacts/m1b and the K2.6 tower weights are added to the image only if present.
 """
 
@@ -81,15 +83,33 @@ def run(tool: str, source: str, args: list[str]) -> dict:
             exec(compile(source, module.__file__, "exec"), module.__dict__)
             sys.argv = [f"{tool}.py", *args]
             code = module.main()
-    return {"exit_code": code, "stdout": buffer.getvalue()}
+    written = {
+        str(path.relative_to("/root")): path.read_bytes()
+        for path in Path("/root/experiments").rglob("*")
+        if path.is_file()
+    }
+    return {"exit_code": code, "stdout": buffer.getvalue(), "experiments": written}
+
+
+def save_experiments(files: dict[str, bytes]) -> None:
+    for relative, data in sorted(files.items()):
+        target = ROOT / relative
+        if target.exists():
+            print(f"fetch: kept existing {relative}", file=sys.stderr)
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+        print(f"fetch: wrote {relative}", file=sys.stderr)
 
 
 def main() -> int:
     argv = sys.argv[1:]
+    fetch = argv[:1] == ["--fetch"]
+    argv = argv[1:] if fetch else argv
     if argv[:1] == ["--"]:
         argv = argv[1:]
     if not argv:
-        raise SystemExit("usage: python3 modal/run_tool.py -- <tool|pytest> [args...]")
+        raise SystemExit("usage: python3 modal/run_tool.py [--fetch] -- <tool|pytest> [args...]")
     tool, args = argv[0], argv[1:]
     path = ROOT / "tools" / f"{tool}.py"
     if tool != "pytest" and not path.exists():
@@ -98,6 +118,8 @@ def main() -> int:
     with app.run():
         result = run.remote(tool, source, args)
     print(result["stdout"])
+    if fetch:
+        save_experiments(result["experiments"])
     print(json.dumps({"exit_code": result["exit_code"]}))
     return result["exit_code"]
 
