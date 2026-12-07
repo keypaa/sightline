@@ -12,19 +12,18 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from sightline.m2a.ids import now_iso
-from sightline.m2a.verify import (
+from sightline.io import read_jsonl
+from sightline.m2a.claims import ClaimResult, Verdict, claim_from_row
+from sightline.m2a.gate import (
     CONTRADICTION_CEILING,
     HUMAN_AGREEMENT_FLOOR,
     PLANTED_REJECTION_FLOOR,
-    Claim,
-    ClaimResult,
-    Verdict,
-    read_jsonl,
+    human_agreement,
     summarise,
     summarise_blind,
     summarise_planted,
 )
+from sightline.m2a.ids import now_iso
 from sightline.record import git_state
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -38,20 +37,6 @@ LAYERS = (
     "blind.jsonl",
     "decisions.jsonl",
 )
-
-
-def _claim_from_row(row: dict[str, Any]) -> Claim:
-    return Claim(
-        image_id=row.get("image_id", row.get("id")),
-        turn=row.get("turn", 0),
-        question=row.get("question", ""),
-        answer=row.get("answer", ""),
-        claim=row.get("claim", ""),
-        claim_type=row.get("claim_type", "existence"),
-        planted=bool(row.get("planted")),
-        image_path=row.get("image_path"),
-        claim_id=row.get("claim_id", ""),
-    )
 
 
 def _results(claims: list[dict], verdicts: list[dict]) -> list[ClaimResult]:
@@ -68,7 +53,7 @@ def _results(claims: list[dict], verdicts: list[dict]) -> list[ClaimResult]:
             )
         )
     return [
-        ClaimResult(claim=_claim_from_row(row), verdicts=by_claim.get(row.get("claim_id"), []))
+        ClaimResult(claim=claim_from_row(row), verdicts=by_claim.get(row.get("claim_id"), []))
         for row in claims
     ]
 
@@ -94,7 +79,7 @@ def build(root: Path) -> dict[str, Any]:
     blind_summary = summarise_blind(layers["blind.jsonl"])
 
     decisions = layers["decisions.jsonl"]
-    right = sum(1 for d in decisions if d.get("decision") == "verifiers_right")
+    agreement = human_agreement(decisions)
 
     fetched_by_id = {row.get("id"): row.get("sha256") for row in fetched}
     sha_mismatch = sum(
@@ -150,7 +135,7 @@ def build(root: Path) -> dict[str, Any]:
         "contradiction_rate_upper_95": summary["contradiction_rate_upper_95"],
         "planted_rejection_rate": planted_summary["rejection_rate"],
         "blind_rate": blind_summary["blind_rate"],
-        "human_agreement": (right / len(decisions)) if decisions else None,
+        "human_agreement": agreement,
         "thresholds": {
             "contradiction_ceiling": CONTRADICTION_CEILING,
             "planted_rejection_floor": PLANTED_REJECTION_FLOOR,
@@ -161,5 +146,5 @@ def build(root: Path) -> dict[str, Any]:
             and summary["contradiction_rate_upper_95"] <= CONTRADICTION_CEILING
         ),
         "passes_planted": planted_summary["passes"],
-        "passes_human": (len(decisions) > 0 and (right / len(decisions)) >= HUMAN_AGREEMENT_FLOOR),
+        "passes_human": agreement is not None and agreement >= HUMAN_AGREEMENT_FLOOR,
     }

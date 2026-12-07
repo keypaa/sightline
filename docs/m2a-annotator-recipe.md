@@ -17,8 +17,10 @@ fetched.jsonl → conversations.jsonl → claims.jsonl → verdicts.jsonl
 ```
 
 Each row carries the identity of what produced it. `claim_id` is a content hash and
-joins every layer. One annotator (Qwen3.6-27B-FP8), one verifier (hy4-flash), one blind
-reader (hy4-flash), one human review.
+joins every layer. One annotator (Qwen3.6-27B-FP8), two verifiers (hy4-flash and SubQ
+Savant 1.4, both through opencode; DECISIONS/0049, 0064), one blind reader (hy4-flash),
+one human review. The corpus splits (`build_m2a.py manifest`) run after `decontaminate`
+and exclude every image it flagged.
 
 ## 1. Clone and install (GPU box)
 
@@ -250,7 +252,7 @@ PYTHONPATH=src python3 -m sightline.m2a.verify plant \
   --claims experiments/m2a_grounding/claims.jsonl \
   --out experiments/m2a_grounding/planted.jsonl
 
-# Judge real + planted with one verifier. Resumable: re-run after a quota interruption.
+# Judge real + planted with both verifiers. Resumable: re-run after a quota interruption.
 PYTHONPATH=src python3 -m sightline.m2a.verify judge \
   --claims experiments/m2a_grounding/claims.jsonl \
   --planted experiments/m2a_grounding/planted.jsonl \
@@ -270,7 +272,7 @@ different judging prompt is not reused on resume.
 
 ```bash
 PYTHONPATH=src python3 tools/m2a_review.py \
-  --claims experiments/m2a_grounding/verdicts.jsonl \
+  --verdicts experiments/m2a_grounding/verdicts.jsonl \
   --images-dir artifacts/m2a_images \
   --out /tmp/opencode/m2a_review.html \
   --sample 50 --seed 0

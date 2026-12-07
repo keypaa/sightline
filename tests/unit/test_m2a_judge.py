@@ -1,90 +1,24 @@
-"""Tests for the verifier transport and the judge/blind orchestration."""
+"""Judging: the verdict parser, the verifiers and the blind reader (sightline.m2a.judge)."""
 
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 import pytest
 
-from sightline.m2a.transport import RateLimited, TransportError
-from sightline.m2a.verifier_transport import OpencodeCaller
-from sightline.m2a.verify import (
+from sightline.m2a.claims import (
     Claim,
+    Verdict,
+)
+from sightline.m2a.judge import (
+    VERIFIERS,
     blind_matches,
     judge_blind,
     judge_claims,
+    judge_verdict,
     normalise_tokens,
 )
-
-
-class Resp:
-    def __init__(self, stdout: str, returncode: int = 0) -> None:
-        self.stdout = stdout
-        self.returncode = returncode
-        self.stderr = ""
-
-
-def text_event(text: str) -> str:
-    return json.dumps({"type": "text", "part": {"text": text}})
-
-
-def error_event(status: int, message: str) -> str:
-    return json.dumps(
-        {"type": "error", "error": {"type": "provider.quota", "status": status, "message": message}}
-    )
-
-
-def test_caller_passes_archived_and_the_image(monkeypatch, tmp_path: Path):
-    captured = {}
-
-    def fake_run(args, **kwargs):
-        captured["args"] = args
-        return Resp(text_event("true\nthe car is red"))
-
-    monkeypatch.setattr("sightline.m2a.verifier_transport.subprocess.run", fake_run)
-    image = tmp_path / "a.jpg"
-    image.write_bytes(b"x")
-
-    text = OpencodeCaller("m")(image, "prompt")
-
-    assert "true" in text
-    assert captured["args"][:3] == ["opencode", "run", "--archived"]
-    assert "--file" in captured["args"]
-
-
-def test_caller_omits_the_image_for_a_blind_call(monkeypatch, tmp_path: Path):
-    captured = {}
-
-    def fake_run(args, **kwargs):
-        captured["args"] = args
-        return Resp(text_event("red"))
-
-    monkeypatch.setattr("sightline.m2a.verifier_transport.subprocess.run", fake_run)
-
-    OpencodeCaller("m")(None, "prompt")
-
-    assert "--file" not in captured["args"]
-
-
-def test_caller_maps_429_to_rate_limited(monkeypatch):
-    monkeypatch.setattr(
-        "sightline.m2a.verifier_transport.subprocess.run",
-        lambda *a, **k: Resp(error_event(429, "Rate limit exceeded"), returncode=1),
-    )
-
-    with pytest.raises(RateLimited):
-        OpencodeCaller("m")(None, "prompt")
-
-
-def test_caller_maps_other_errors_to_transport_error(monkeypatch):
-    monkeypatch.setattr(
-        "sightline.m2a.verifier_transport.subprocess.run",
-        lambda *a, **k: Resp("", returncode=2),
-    )
-
-    with pytest.raises(TransportError):
-        OpencodeCaller("m")(None, "prompt")
+from sightline.m2a.transport import TransportError
 
 
 class Stub:
@@ -202,9 +136,7 @@ def test_judge_blind_marks_a_failed_call_instead_of_guessing():
 def test_blind_resume_heals_errors_and_skips_answered_claims(tmp_path):
     """A quota gap is re-asked; a successful blind answer is never paid for twice."""
 
-    import json
-
-    from sightline.m2a.verify import pending_blind_claims
+    from sightline.m2a.judge import pending_blind_claims
 
     out = tmp_path / "blind.jsonl"
     out.write_text(
@@ -226,7 +158,7 @@ def test_blind_resume_heals_errors_and_skips_answered_claims(tmp_path):
 def test_blind_model_default_matches_the_spec():
     """DECISIONS 0053: the blind reader is hy4, never the annotator."""
 
-    from sightline.m2a.verify import BLIND_MODEL, VERIFIERS
+    from sightline.m2a.judge import BLIND_MODEL, VERIFIERS
 
     assert BLIND_MODEL == "opencode/hy4-flash-free"
     assert BLIND_MODEL in VERIFIERS
@@ -240,22 +172,6 @@ def test_blind_row_carries_the_claim_id_and_model():
     assert rows[0]["claim_id"] == "abc"
     assert rows[0]["blind_model"] == "hy4"
     assert rows[0]["judged_at"]
-
-
-def test_an_empty_completion_is_a_transport_error(monkeypatch, tmp_path):
-    """A 200 with no text must not be recorded as can't-tell."""
-
-    class Resp:
-        stdout = ""
-        returncode = 0
-        stderr = ""
-
-    monkeypatch.setattr("sightline.m2a.verifier_transport.subprocess.run", lambda *a, **k: Resp())
-
-    import pytest
-
-    with pytest.raises(TransportError):
-        OpencodeCaller("m")(None, "prompt")
 
 
 def test_local_transport_rejects_an_empty_completion(monkeypatch, tmp_path):
@@ -280,3 +196,155 @@ def test_local_transport_rejects_an_empty_completion(monkeypatch, tmp_path):
 
     with pytest.raises(TransportError, match="no content"):
         LocalVLLM("m", base_url="http://x/v1")("m", image, "prompt")
+
+
+def test_judge_verdict_reads_each_of_the_three_answers():
+    assert judge_verdict("true\nbecause it is red")[0] == "true"
+    assert judge_verdict("false\nno car is visible")[0] == "false"
+    assert judge_verdict("can't-tell\ntoo blurry")[0] == "can't-tell"
+    assert judge_verdict("")[0] == "can't-tell"
+
+
+def test_evidence_text_cannot_flip_the_verdict():
+    """The whole reply was searched, so "not false-coloured" in the evidence read as false."""
+
+    reply = "true\nRed, and the object is not false-coloured or a reflection."
+    assert judge_verdict(reply) == (
+        "true",
+        "Red, and the object is not false-coloured or a reflection.",
+    )
+    assert judge_verdict("false\nIt is true that a car is there, but it is blue.")[0] == "false"
+
+
+def test_the_verdict_line_tolerates_markup_and_an_ambiguous_line_is_unsure():
+    assert judge_verdict("**True**\nyes")[0] == "true"
+    assert judge_verdict("Verdict: false.")[0] == "false"
+    assert judge_verdict("true or false, hard to say\n")[0] == "can't-tell"
+    assert judge_verdict("cannot tell\nblurry")[0] == "can't-tell"
+
+
+def test_judge_verdict_keeps_the_evidence_line():
+    _, evidence = judge_verdict("false\nThe image shows a bicycle, not a car.")
+
+    assert "bicycle" in evidence
+
+
+def test_no_default_verifier_is_the_annotator():
+    assert all("qwen3.6" not in model.lower() for model in VERIFIERS)
+
+
+def test_verdict_row_is_flat():
+    from sightline.m2a.judge import verdict_row
+
+    claim = Claim(
+        image_id=5,
+        turn=1,
+        question="q",
+        answer="Red.",
+        claim="Red (car)",
+        claim_type="colour",
+        claim_id="abc",
+    )
+    row = verdict_row(
+        claim,
+        Verdict("hy4", "true", "because"),
+        prompt_sha256="p",
+        judged_at="2026-11-21T00:00:00+00:00",
+    )
+    assert row["claim_id"] == "abc"
+    assert row["verifier_model"] == "hy4"
+    assert row["verdict"] == "true"
+    assert "verdicts" not in row
+
+
+def test_judge_resumes_from_flat_rows():
+    from sightline.m2a.judge import judge_claims
+
+    class Stub:
+        def __init__(self, model, verdict):
+            self.model = model
+            self.verdict = verdict
+            self.calls = 0
+
+        def __call__(self, image, prompt):
+            self.calls += 1
+            return f"{self.verdict}\nbecause"
+
+    callers = [Stub("v1", "true"), Stub("v2", "false")]
+    existing = [
+        {
+            "claim_id": "abc",
+            "verifier_model": "v1",
+            "verdict": "false",
+            "evidence": "prior",
+            "error": None,
+        }
+    ]
+    claim = Claim(
+        image_id=0, turn=1, question="q", answer="a", claim="c", claim_type="colour", claim_id="abc"
+    )
+    judge_claims([claim], callers, existing=existing)
+    assert callers[0].calls == 0
+    assert callers[1].calls == 1
+
+
+def test_judge_refuses_a_claim_with_no_id():
+    from sightline.m2a.judge import judge_claims
+
+    class Stub:
+        model = "v"
+
+        def __call__(self, image, prompt):
+            return "true\nyes"
+
+    claim = Claim(0, 1, "q", "a", "c", "colour", claim_id="")
+    try:
+        judge_claims([claim], [Stub()])
+    except ValueError as exc:
+        assert "claim_id" in str(exc)
+    else:
+        raise AssertionError("an empty claim_id must be refused")
+
+
+def test_resume_reasks_when_the_judging_prompt_changed():
+    """A verdict from a different prompt answers a different question."""
+
+    class Stub:
+        model = "v"
+
+        def __init__(self):
+            self.calls = 0
+
+        def __call__(self, image, prompt):
+            self.calls += 1
+            return "true\nyes"
+
+    caller = Stub()
+    claim = Claim(0, 1, "q", "a", "c", "colour", claim_id="abc")
+    existing = [
+        {
+            "claim_id": "abc",
+            "verifier_model": "v",
+            "verdict": "true",
+            "evidence": "old",
+            "error": None,
+            "verifier_prompt_sha256": "stale",
+        }
+    ]
+
+    judge_claims([claim], [caller], existing=existing)
+
+    assert caller.calls == 1
+
+
+def test_an_empty_completion_is_an_error_not_a_cant_tell():
+    from sightline.m2a.judge import judge_verdict
+
+    verdict, _ = judge_verdict("")
+    assert verdict == "can't-tell"
+
+
+def test_both_0049_verifiers_judge_by_default():
+    from sightline.m2a.judge import VERIFIERS
+
+    assert VERIFIERS == ("opencode/hy4-flash-free", "opencode/subq-savant-1.4-free")

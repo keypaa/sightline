@@ -40,14 +40,14 @@ def test_verdict_rows_flatten_results():
 
 
 def test_stratify_over_samples_disagreement():
-    flat = [r for i in range(10) for r in result(i, f"claim {i}", ["false"])]
-    flat += [r for i in range(90) for r in result(100 + i, f"claim {i}", ["true"])]
+    flat = [r for i in range(10) for r in result(i, f"claim {i}", ["true", "false"])]
+    flat += [r for i in range(90) for r in result(100 + i, f"claim {i}", ["true", "true"])]
     rows = _verdict_rows(flat)
 
     picked = stratify(rows, sample=20, seed=0)
 
     assert len(picked) == 20
-    assert sum(1 for r in picked if r["contradicted"]) >= 10
+    assert sum(1 for r in picked if len({v["verdict"] for v in r["verdicts"]}) > 1) == 10
 
 
 def test_stratify_returns_everything_when_sample_exceeds_population():
@@ -181,7 +181,7 @@ def test_review_main_runs_without_a_conflicting_flag(tmp_path: Path, monkeypatch
     monkeypatch.setattr(
         sys,
         "argv",
-        ["m2a_review.py", "--claims", str(results), "--out", str(out), "--sample", "5"],
+        ["m2a_review.py", "--verdicts", str(results), "--out", str(out), "--sample", "5"],
     )
     assert m2a_review.main() == 0
     assert out.exists()
@@ -239,3 +239,74 @@ def test_render_page_carries_the_claim_id(tmp_path: Path):
     html = out.read_text()
     assert 'data-claim-id="abc"' in html
     assert 'data-turn="2"' in html
+
+
+def test_the_page_exports_the_vocabulary_the_gate_counts():
+    """The page wrote "right" while the gate counted "verifiers_right": agreement was 0."""
+
+    from sightline.m2a.gate import REVIEW_RIGHT, REVIEW_WRONG, human_agreement
+
+    template = (Path(__file__).parents[2] / "tools/m2a_review_template.html").read_text()
+    assert f'"{REVIEW_RIGHT}" : "{REVIEW_WRONG}"' in template
+    decisions = [{"decision": REVIEW_RIGHT}, {"decision": REVIEW_RIGHT}, {"decision": REVIEW_WRONG}]
+    assert human_agreement(decisions) == 2 / 3
+    assert human_agreement([]) is None
+
+
+def test_a_changed_decision_counts_once(tmp_path: Path):
+    from tools.m2a_review import merge_decisions
+
+    out = tmp_path / "d.jsonl"
+    for decision in ("right", "wrong"):
+        export = {
+            "decisions": [{"claim_id": "abc", "image_id": 1, "turn": 1, "decision": decision}]
+        }
+        merge_decisions(export, out, reviewer="k", reviewed_at="t")
+    rows = [json.loads(line) for line in out.read_text().splitlines()]
+    assert [(r["claim_id"], r["decision"]) for r in rows] == [("abc", "wrong")]
+
+
+def test_remerging_the_same_export_adds_nothing(tmp_path: Path):
+    from tools.m2a_review import merge_decisions
+
+    out = tmp_path / "d.jsonl"
+    export = {"decisions": [{"claim_id": "abc", "image_id": 1, "turn": 1, "decision": "right"}]}
+    assert merge_decisions(export, out, reviewer="k", reviewed_at="t") == (1, 0)
+    assert merge_decisions(export, out, reviewer="k", reviewed_at="t") == (0, 0)
+
+
+def test_a_planted_and_a_real_claim_on_one_turn_stay_apart(tmp_path: Path):
+    """Real and planted claims share (image_id, turn); the page must key on claim_id."""
+
+    from tools.m2a_review import merge_decisions
+
+    rows = _verdict_rows(
+        result(1, "Red (car)", ["true"])
+        + [{**r, "claim_id": "p1", "planted": True} for r in result(1, "Blue (car)", ["false"])]
+    )
+    out = tmp_path / "review.html"
+    render(rows, out, tmp_path, "Test review")
+    html = out.read_text()
+    assert 'data-claim-id="c1"' in html and 'data-claim-id="p1"' in html
+    template = (Path(__file__).parents[2] / "tools/m2a_review_template.html").read_text()
+    assert "dataset.claimId" in template and "dataset.id}:${card.dataset.turn" not in template
+
+    export = {
+        "decisions": [
+            {"claim_id": "c1", "image_id": 1, "turn": 1, "decision": "right"},
+            {"claim_id": "p1", "image_id": 1, "turn": 1, "decision": "wrong"},
+        ]
+    }
+    decisions = tmp_path / "d.jsonl"
+    assert merge_decisions(export, decisions, reviewer="k", reviewed_at="t") == (2, 0)
+
+
+def test_strata_follow_0049_disagreement_and_both_agreements():
+    rows = _verdict_rows(
+        result(1, "a", ["true", "false"])
+        + result(2, "b", ["true", "true"])
+        + result(3, "c", ["false", "false"])
+        + result(4, "d", ["can't-tell", "can't-tell"])
+    )
+    picked = {r["claim_id"] for r in stratify(rows, 3, seed=0)}
+    assert picked == {"c1", "c2", "c3"}

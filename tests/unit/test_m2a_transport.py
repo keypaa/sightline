@@ -3,15 +3,16 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
 
 from sightline.m2a.transport import (
+    CliCaller,
     RateLimited,
     RateLimitGuard,
     TransportError,
-    cli_call,
     parse_cli_events,
     run_pool,
 )
@@ -73,29 +74,90 @@ def test_a_nonzero_exit_without_an_error_event_is_a_transport_error() -> None:
         parse_cli_events("", returncode=1)
 
 
-def test_cli_call_creates_an_archived_session(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """The flood was one visible session per call; --archived is the fix."""
+class Result:
+    def __init__(self, stdout: str, returncode: int = 0) -> None:
+        self.stdout = stdout
+        self.returncode = returncode
+        self.stderr = ""
 
+
+def fake_cli(monkeypatch: pytest.MonkeyPatch, stdout: str = TEXT_EVENT, returncode: int = 0):
     captured: dict = {}
 
-    class Result:
-        returncode = 0
-        stdout = TEXT_EVENT + "\n" + TOKENS_EVENT
-        stderr = ""
-
-    def fake_run(args, **kwargs):
+    def run(args, **kwargs):
         captured["args"] = args
-        return Result()
+        captured["timeout"] = kwargs.get("timeout")
+        return Result(stdout, returncode)
 
-    monkeypatch.setattr("sightline.m2a.transport.subprocess.run", fake_run)
+    monkeypatch.setattr("sightline.m2a.transport.subprocess.run", run)
+    return captured
+
+
+def test_opencode_calls_are_archived_and_carry_the_image(monkeypatch, tmp_path: Path) -> None:
+    """The flood was one visible session per call; --archived is the fix."""
+
+    captured = fake_cli(monkeypatch)
     image = tmp_path / "a.png"
     image.write_bytes(b"x")
 
-    cli_call("model-x", image, "prompt")
+    assert CliCaller("opencode/hy4-flash-free", timeout=7)(image, "prompt") == "Red."
+    assert captured["args"] == [
+        "opencode", "run", "--archived", "--format", "json",
+        "--model", "opencode/hy4-flash-free", "prompt", "--file", str(image),
+    ]  # fmt: skip
+    assert captured["timeout"] == 7
 
-    assert captured["args"][:4] == ["opencode", "run", "--archived", "--model"]
+
+def test_a_kilo_gateway_model_also_runs_through_opencode(monkeypatch, tmp_path: Path) -> None:
+    """0049's second verifier is a kilo-gateway model, called through opencode (owner)."""
+
+    captured = fake_cli(monkeypatch)
+    image = tmp_path / "a.png"
+    image.write_bytes(b"x")
+
+    CliCaller("kilo/particle-ai/particle-1:free")(image, "prompt")
+
+    assert captured["args"] == [
+        "opencode", "run", "--archived", "--format", "json",
+        "--model", "kilo/particle-ai/particle-1:free", "prompt", "--file", str(image),
+    ]  # fmt: skip
+
+
+def test_a_blind_call_attaches_no_image(monkeypatch) -> None:
+    captured = fake_cli(monkeypatch)
+    CliCaller("opencode/m")(None, "prompt")
+    assert "--file" not in captured["args"]
+
+
+def test_the_caller_maps_a_429_to_rate_limited(monkeypatch) -> None:
+    fake_cli(monkeypatch, RATE_LIMIT_EVENT, returncode=1)
+    with pytest.raises(RateLimited):
+        CliCaller("opencode/m")(None, "prompt")
+
+
+@pytest.mark.parametrize(
+    "error", [subprocess.TimeoutExpired(["opencode"], 300), FileNotFoundError("opencode")]
+)
+def test_a_timeout_or_a_missing_binary_is_a_transport_error(monkeypatch, error) -> None:
+    """These escaped the breaker and crashed the parallel judge run."""
+
+    def run(*args, **kwargs):
+        raise error
+
+    monkeypatch.setattr("sightline.m2a.transport.subprocess.run", run)
+    with pytest.raises(TransportError):
+        CliCaller("opencode/m")(None, "prompt")
+
+
+@pytest.mark.parametrize(("stdout", "returncode"), [("", 0), ("", 2)])
+def test_an_empty_reply_or_a_bare_failure_is_a_transport_error(
+    monkeypatch, stdout: str, returncode: int
+) -> None:
+    """A 200 with no text must not be recorded as can't-tell."""
+
+    fake_cli(monkeypatch, stdout, returncode)
+    with pytest.raises(TransportError):
+        CliCaller("opencode/m")(None, "prompt")
 
 
 def test_guard_trips_on_the_first_confirmed_rate_limit() -> None:

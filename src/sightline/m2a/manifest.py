@@ -9,10 +9,12 @@ from, plus the token projection that decides whether a run fits the daily cap.
 from __future__ import annotations
 
 import hashlib
-import json
 import random
+from collections import Counter
 from pathlib import Path
 from typing import Any
+
+from sightline.io import read_jsonl
 
 TOKENS_PER_CONVERSATION = 3179
 SPLIT_RATIOS = {"train": 0.8, "val": 0.1, "test": 0.1}
@@ -65,6 +67,12 @@ def _cross_split_hash_collisions(records: list[dict[str, Any]], seed: int) -> in
     )
 
 
+def _tally(rows: list[dict[str, Any]], key) -> dict[str, int]:
+    """Count rows by key, sorted by key."""
+
+    return dict(sorted(Counter(key(row) for row in rows).items()))
+
+
 def manifest(
     path: Path,
     tokens_per_conversation: int = TOKENS_PER_CONVERSATION,
@@ -78,52 +86,31 @@ def manifest(
     is corpus-order provenance rather than a split parameter.
     """
 
-    rows = []
-    with open(path, encoding="utf-8") as handle:
-        for line in handle:
-            line = line.strip()
-            if line:
-                rows.append(json.loads(line))
-
+    rows = read_jsonl(path)
     usable = usable_records(rows)
-
-    licences: dict[str, int] = {}
-    sources: dict[str, int] = {}
-    annotators: dict[str, int] = {}
-    categories: dict[str, int] = {}
-    for row in usable:
-        name = row.get("license_name") or "missing"
-        licences[name] = licences.get(name, 0) + 1
-        source = row.get("source", "unknown")
-        sources[source] = sources.get(source, 0) + 1
-        annotator = row.get("model") or "missing"
-        annotators[annotator] = annotators.get(annotator, 0) + 1
-        category = row.get("category")
-        if category is not None:
-            categories[category] = categories.get(category, 0) + 1
-
+    licences = _tally(usable, lambda row: row.get("license_name") or "missing")
+    sources = _tally(usable, lambda row: row.get("source", "unknown"))
+    annotators = _tally(usable, lambda row: row.get("model") or "missing")
+    categories = _tally(
+        [r for r in usable if r.get("category") is not None], lambda r: r["category"]
+    )
     # The order seed is run-level provenance duplicated on each row; report the
     # first recorded value rather than trusting a caller-supplied default.
-    order_seed: int | None = None
-    for row in rows:
-        recorded = row.get("order_seed")
-        if recorded is not None:
-            order_seed = recorded
-            break
+    order_seed = next((r["order_seed"] for r in rows if r.get("order_seed") is not None), None)
 
     result: dict[str, Any] = {
         "n_conversations": len(usable),
         "n_unparsed": len(rows) - len(usable),
         "input_sha256": file_sha256(path),
-        "licences": dict(sorted(licences.items())),
-        "sources": dict(sorted(sources.items())),
+        "licences": licences,
+        "sources": sources,
         "source_count": len(sources),
-        "annotators": dict(sorted(annotators.items())),
+        "annotators": annotators,
         "order_seed": order_seed,
         "n_cross_split_hash_collisions": _cross_split_hash_collisions(usable, seed),
         "tokens_per_conversation": tokens_per_conversation,
         "tokens_projected": len(usable) * tokens_per_conversation,
     }
     if categories:
-        result["category_coverage"] = dict(sorted(categories.items()))
+        result["category_coverage"] = categories
     return result

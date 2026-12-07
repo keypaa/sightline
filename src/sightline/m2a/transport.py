@@ -1,9 +1,10 @@
-"""Transport and circuit breaker for scripted annotation calls.
+"""The CLI transport and the circuit breaker for scripted model calls.
 
-`opencode run` is the only verified transport for the pinned annotator, and each
-call creates a session. Two guards matter in a long run:
+The CLI transport (``CliCaller``, through opencode) serves the verifiers and the
+blind reader; the HTTP one (``local_transport.LocalVLLM``) serves the annotator.
+Two guards matter in a long run:
 
-1. every call is archived, so scripted sessions stay out of the session list;
+1. every opencode call is archived, so scripted sessions stay out of the session list;
 2. a rate limit stops the pool *before* another call is submitted, rather than
    turning into a blank row that looks like an annotation failure.
 
@@ -40,6 +41,32 @@ class RateLimited(TransportError):
         super().__init__(f"rate limited (HTTP {status}): {message}")
 
 
+def _raise_error_event(error: dict[str, Any]) -> None:
+    status = error.get("status")
+    try:
+        status = int(status) if status is not None else None
+    except (TypeError, ValueError):
+        status = None
+    message = str(error.get("message") or "")
+    body = json.dumps(error)
+    rate_limited = (
+        status in RATE_LIMIT_STATUSES
+        or error.get("type") == "provider.quota"
+        or bool(_RATE_TEXT.search(message) or _RATE_TEXT.search(body))
+    )
+    if rate_limited:
+        raise RateLimited(status=status, message=message or body[:200])
+    raise TransportError(message or body[:200])
+
+
+def _events(stdout: str):
+    for line in stdout.splitlines():
+        try:
+            yield json.loads(line)
+        except json.JSONDecodeError:
+            continue
+
+
 def parse_cli_events(stdout: str, returncode: int) -> tuple[str, dict[str, Any] | None]:
     """Read the JSON event stream, raising on provider errors.
 
@@ -47,62 +74,49 @@ def parse_cli_events(stdout: str, returncode: int) -> tuple[str, dict[str, Any] 
     ``error`` event and exit code 1, and the event carries the useful status.
     """
 
-    texts: list[str] = []
-    tokens: dict[str, Any] | None = None
-    for line in stdout.splitlines():
-        try:
-            event = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        kind = event.get("type")
-        if kind == "error":
-            error = event.get("error") or {}
-            status = error.get("status")
-            try:
-                status = int(status) if status is not None else None
-            except (TypeError, ValueError):
-                status = None
-            message = str(error.get("message") or "")
-            body = json.dumps(error)
-            if (
-                status in RATE_LIMIT_STATUSES
-                or error.get("type") == "provider.quota"
-                or _RATE_TEXT.search(message)
-                or _RATE_TEXT.search(body)
-            ):
-                raise RateLimited(status=status, message=message or body[:200])
-            raise TransportError(message or body[:200])
-        elif kind == "text":
-            texts.append(event["part"]["text"])
-        elif kind == "step_finish":
-            tokens = event["part"].get("tokens")
-
+    events = list(_events(stdout))
+    for event in events:
+        if event.get("type") == "error":
+            _raise_error_event(event.get("error") or {})
+    texts = [e["part"]["text"] for e in events if e.get("type") == "text"]
+    finishes = [e["part"].get("tokens") for e in events if e.get("type") == "step_finish"]
+    tokens = finishes[-1] if finishes else None
     if returncode != 0:
-        raise TransportError(f"opencode exited with code {returncode}")
+        raise TransportError(f"CLI exited with code {returncode}")
     return "\n".join(texts).strip(), tokens
 
 
-def cli_call(model: str, image_path: Path, prompt: str) -> tuple[str, dict[str, Any] | None]:
-    """Annotate one image through an archived opencode session."""
+class CliCaller:
+    """Call one model through the opencode CLI, with an optional image.
 
-    result = subprocess.run(
-        [
-            "opencode",
-            "run",
-            "--archived",
-            "--model",
-            model,
-            "--file",
-            str(image_path),
-            "--format",
-            "json",
-            prompt,
-        ],
-        capture_output=True,
-        text=True,
-        timeout=900,
-    )
-    return parse_cli_events(result.stdout, result.returncode)
+    Every provider goes through opencode, the kilo gateway included (owner,
+    2026-12-07): a ``kilo/...`` model is an opencode model id. Each
+    call is archived, so scripted sessions stay out of the session list. Every
+    failure becomes a ``TransportError`` (or ``RateLimited``), so the guard sees it.
+    """
+
+    def __init__(self, model: str, *, timeout: int = 300) -> None:
+        self.model = model
+        self.timeout = timeout
+
+    def args(self, image_path: Path | None, prompt: str) -> list[str]:
+        # The prompt goes before --file, which may take every value after it.
+        head = ["opencode", "run", "--archived", "--format", "json", "--model", self.model]
+        return head + [prompt] + (["--file", str(image_path)] if image_path is not None else [])
+
+    def __call__(self, image_path: Path | None, prompt: str) -> str:
+        try:
+            result = subprocess.run(
+                self.args(image_path, prompt), capture_output=True, text=True, timeout=self.timeout
+            )
+        except (subprocess.TimeoutExpired, FileNotFoundError) as error:
+            raise TransportError(f"opencode call failed: {error}") from error
+        text, _ = parse_cli_events(result.stdout, result.returncode)
+        # A 200 with no text is a failed call, not a cautious verdict. Recording it
+        # as can't-tell would hide a broken transport behind a plausible answer.
+        if not text:
+            raise TransportError("opencode returned no text")
+        return text
 
 
 class RateLimitGuard:
@@ -150,6 +164,22 @@ class RateLimitGuard:
                 self._consecutive_empty = 0
 
 
+def _settle(future, on_row, guard: RateLimitGuard) -> int:
+    """Record one finished call; returns 1 when it produced a row."""
+
+    try:
+        row = future.result()
+    except RateLimited as error:
+        guard.note_rate_limit(error)
+        return 0
+    except TransportError as error:
+        guard.note_transport_error(error)
+        return 0
+    on_row(row)
+    guard.observe(row)
+    return 1
+
+
 def run_pool(
     pending: list[dict[str, Any]],
     work: Callable[[dict[str, Any]], dict[str, Any]],
@@ -164,40 +194,31 @@ def run_pool(
     when an in-flight one finishes and the guard has not tripped.
     """
 
-    inflight: dict = {}
-    completed = 0
     remaining = iter(pending)
-
-    def submit() -> bool:
-        try:
-            record = next(remaining)
-        except StopIteration:
-            return False
-        inflight[pool.submit(work, record)] = record
-        return True
-
+    completed = 0
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        for _ in range(workers):
-            if not submit():
-                break
 
+        def submit() -> set:
+            record = next(remaining, None)
+            return set() if record is None else {pool.submit(work, record)}
+
+        inflight: set = set().union(*(submit() for _ in range(workers)))
         while inflight:
-            done, _ = wait(inflight, return_when=FIRST_COMPLETED)
-            for future in done:
-                inflight.pop(future)
-                try:
-                    row = future.result()
-                    on_row(row)
-                    guard.observe(row)
-                    completed += 1
-                except RateLimited as error:
-                    guard.note_rate_limit(error)
-                except TransportError as error:
-                    guard.note_transport_error(error)
+            done, inflight = wait(inflight, return_when=FIRST_COMPLETED)
+            completed += sum(_settle(future, on_row, guard) for future in done)
             if not guard.tripped:
-                submit()
-
+                inflight |= submit()
     return completed
+
+
+def _stop_reason(guard: RateLimitGuard, waits: int, max_waits: int) -> str | None:
+    """Why the retry loop must stop now, or None when it should wait for the quota."""
+
+    if not guard.rate_limited:
+        return f"[retry] stopped: {guard.reason}"
+    if waits >= max_waits:
+        return f"[retry] stopped: {max_waits} waits exhausted"
+    return None
 
 
 def retry_loop(
@@ -220,32 +241,25 @@ def retry_loop(
     """
 
     remaining = list(pending)
-    completed = 0
-    waits = 0
-
+    completed = waits = 0
     while remaining:
         guard = RateLimitGuard(empty_limit=empty_limit)
-        finished_ids: set[Any] = set()
+        finished: set[Any] = set()
 
-        def tracked(row: dict[str, Any], finished_ids: set[Any] = finished_ids) -> None:
+        def tracked(row: dict[str, Any], finished: set[Any] = finished) -> None:
             on_row(row)
-            finished_ids.add(row.get("id"))
+            finished.add(row.get("id"))
 
         run_pool(remaining, work, tracked, workers, guard)
-        completed += len(finished_ids)
-        remaining = [row for row in remaining if row.get("id") not in finished_ids]
-
-        if not guard.tripped or not remaining:
+        completed += len(finished)
+        remaining = [row for row in remaining if row.get("id") not in finished]
+        if not (guard.tripped and remaining):
             break
-        if not guard.rate_limited:
-            reporter(f"[retry] stopped: {guard.reason}")
+        stop = _stop_reason(guard, waits, max_waits)
+        if stop:
+            reporter(stop)
             sys.stdout.flush()
             break
-        if waits >= max_waits:
-            reporter(f"[retry] stopped: {max_waits} waits exhausted")
-            sys.stdout.flush()
-            break
-
         waits += 1
         reporter(
             f"[retry] quota window {waits}/{max_waits}: "
@@ -255,5 +269,4 @@ def retry_loop(
         # stay invisible for the whole hour.
         sys.stdout.flush()
         sleeper(wait_seconds)
-
     return completed, waits

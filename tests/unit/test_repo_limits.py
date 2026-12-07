@@ -1,9 +1,7 @@
-"""Code limits (DECISIONS/0059): at most 500 lines per Python file.
+"""Code limits (DECISIONS/0059, 0063): at most 500 lines per Python file.
 
-Complexity (McCabe at most 5) is enforced by ruff's C901 in pyproject.toml.
-The vendored Kimi towers are exempt. LINE_DEBT holds the files that were over
-the cap when it was introduced, at their size then. It may only shrink: a listed
-file may not grow, and once it fits under the cap its entry must be deleted.
+Complexity (McCabe at most 5) is enforced by ruff's C901 in pyproject.toml, with no
+exceptions. The vendored Kimi towers are exempt from both.
 """
 
 from __future__ import annotations
@@ -14,10 +12,6 @@ ROOT = Path(__file__).resolve().parents[2]
 MAX_LINES = 500
 AREAS = ("src", "tools", "modal", "tests")
 VENDORED = ("src/sightline/vision_k3/", "src/sightline/vision_k25/")
-LINE_DEBT = {
-    "src/sightline/m2a/verify.py": 965,
-    "tests/unit/test_m2a_verify.py": 649,
-}
 
 
 def line_counts() -> dict[str, int]:
@@ -31,13 +25,5 @@ def line_counts() -> dict[str, int]:
 
 
 def test_no_file_exceeds_the_line_cap() -> None:
-    over = {path: n for path, n in line_counts().items() if n > MAX_LINES and path not in LINE_DEBT}
+    over = {path: n for path, n in line_counts().items() if n > MAX_LINES}
     assert not over, f"over {MAX_LINES} lines: {over}"
-
-
-def test_line_debt_only_shrinks() -> None:
-    counts = line_counts()
-    grown = {p: counts[p] for p, cap in LINE_DEBT.items() if counts.get(p, 0) > cap}
-    paid = [p for p in LINE_DEBT if counts.get(p, 0) <= MAX_LINES]
-    assert not grown, f"debt files grew: {grown}"
-    assert not paid, f"now under the cap, delete from LINE_DEBT: {paid}"
