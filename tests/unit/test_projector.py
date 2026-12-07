@@ -77,3 +77,26 @@ def test_output_scale_multiplies_the_output() -> None:
     projector.output_scale.fill_(0.0)
     assert torch.count_nonzero(projector(features)) == 0
     assert baseline.abs().sum() > 0
+
+
+def test_build_projector_takes_widths_from_the_modules() -> None:
+    from sightline.config import ProjectorConfig
+    from sightline.projector import build_projector
+
+    projector = build_projector(ProjectorConfig(), 4096, 2048)
+    assert (projector.input_width, projector.hidden_width, projector.reader_width) == (
+        4096,
+        4096,
+        2048,
+    )
+    assert build_projector(ProjectorConfig(hidden_width=512), 64, 32).hidden_width == 512
+
+
+def test_unknown_projector_is_rejected() -> None:
+    import pytest
+
+    from sightline.config import ProjectorConfig
+    from sightline.projector import build_projector
+
+    with pytest.raises(ValueError, match="unknown projector"):
+        build_projector(ProjectorConfig(name="qformer"), 64, 32)

@@ -14,6 +14,8 @@ from __future__ import annotations
 import torch
 from torch import nn
 
+from sightline.config import ProjectorConfig
+
 
 class Projector(nn.Module):
     def __init__(
@@ -77,3 +79,14 @@ def calibrate_output_scale(
     scale = float(rms_ref / rms_out)
     projector.output_scale.fill_(scale)
     return scale
+
+
+PROJECTORS = {"mlp2": Projector}
+
+
+def build_projector(cfg: ProjectorConfig, input_width: int, reader_width: int) -> nn.Module:
+    """The configured projector, from the tower's width to the reader's hidden size."""
+
+    if cfg.name not in PROJECTORS:
+        raise ValueError(f"unknown projector {cfg.name!r}; choose from {sorted(PROJECTORS)}")
+    return PROJECTORS[cfg.name](input_width, reader_width, cfg.hidden_width)

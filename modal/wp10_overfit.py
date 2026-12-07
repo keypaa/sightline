@@ -68,13 +68,14 @@ def overfit(
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
     from sightline.backbone import splice
+    from sightline.config import TowerConfig
     from sightline.data.synthetic import generate_dataset
     from sightline.evaluate import EvalExample, evaluate_controls
     from sightline.generate import generate_new_tokens
     from sightline.objective import answer_only_loss
     from sightline.projector import Projector
     from sightline.train import Batch, Trainer
-    from sightline.vision_k3_encoder import K3VisionEncoder
+    from sightline.vision import load_tower
 
     started = time.perf_counter()
     device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -87,12 +88,7 @@ def overfit(
     model.eval()
 
     # Frozen K3 tower.
-    encoder = K3VisionEncoder(
-        weights="/root/k3_vision_f831ab66.safetensors",
-        device=device,
-        dtype=torch.bfloat16,
-        attn_implementation="eager",
-    )
+    encoder = load_tower(TowerConfig(weights="/root/k3_vision_f831ab66.safetensors"), device)
 
     # Data and precomputed features.
     examples = generate_dataset(seed=0)

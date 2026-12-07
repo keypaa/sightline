@@ -8,8 +8,9 @@ from PIL import Image
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
 from sightline.backbone import splice
+from sightline.config import TowerConfig
 from sightline.freezing import assert_frozen, freeze, parameter_hashes
-from sightline.vision_k3_encoder import K3VisionEncoder
+from sightline.vision import load_tower
 
 MODEL_ROOT = Path(__file__).resolve().parents[2] / "artifacts" / "models" / "Qwen3-1.7B"
 K3_WEIGHTS = Path(__file__).resolve().parents[2] / "artifacts" / "k3_vision_f831ab66.safetensors"
@@ -28,7 +29,14 @@ pytestmark = [
 def frozen():
     tok = AutoTokenizer.from_pretrained(str(MODEL_ROOT))
     model = AutoModelForCausalLM.from_pretrained(str(MODEL_ROOT), dtype=torch.float32)
-    encoder = K3VisionEncoder(dtype=torch.float32)
+    encoder = load_tower(
+        TowerConfig(
+            weights=str(
+                Path(__file__).resolve().parents[2] / "artifacts/k3_vision_f831ab66.safetensors"
+            ),
+            dtype="float32",
+        )
+    )
     freeze(model)
     freeze(encoder.model)
     return tok, model, encoder

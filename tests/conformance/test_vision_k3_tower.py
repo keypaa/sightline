@@ -8,7 +8,8 @@ import pytest
 import torch
 from PIL import Image
 
-from sightline.vision_k3_encoder import K3VisionEncoder
+from sightline.config import TowerConfig
+from sightline.vision import VisionTower, load_tower
 
 # The eager tower is CPU-bound. The default is the 20-image acceptance run; set
 # SIGHTLINE_VISION_IMAGE_COUNT to a smaller number for a quick check.
@@ -26,8 +27,15 @@ pytestmark = [
 
 
 @pytest.fixture(scope="module")
-def encoder() -> K3VisionEncoder:
-    return K3VisionEncoder()
+def encoder() -> VisionTower:
+    return load_tower(
+        TowerConfig(
+            weights=str(
+                Path(__file__).resolve().parents[2] / "artifacts/k3_vision_f831ab66.safetensors"
+            ),
+            dtype="float32",
+        )
+    )
 
 
 def make_images(count: int = 20) -> list[Image.Image]:
@@ -49,7 +57,7 @@ def make_images(count: int = 20) -> list[Image.Image]:
     return images
 
 
-def test_processor_448(encoder: K3VisionEncoder) -> None:
+def test_processor_448(encoder: VisionTower) -> None:
     image = Image.new("RGB", (448, 448), (128, 64, 32))
     pixel_values, grid_thws = encoder.preprocess([image])
     assert tuple(pixel_values.shape) == (1024, 3, 14, 14)
@@ -58,26 +66,26 @@ def test_processor_448(encoder: K3VisionEncoder) -> None:
     assert pixel_values.max() <= 1.0
 
 
-def test_tower_output_shape(encoder: K3VisionEncoder) -> None:
+def test_tower_output_shape(encoder: VisionTower) -> None:
     out = encoder.encode(make_images(1))
     assert tuple(out.shape) == (1, 256, 4096)
     assert torch.isfinite(out).all()
 
 
-def test_token_count_is_derived(encoder: K3VisionEncoder) -> None:
+def test_token_count_is_derived(encoder: VisionTower) -> None:
     _, grid_thws = encoder.preprocess(make_images(1))
     assert encoder.n_visual_tokens(grid_thws) == (32 // 2) * (32 // 2) == 256
 
 
-def test_interpolation_mode_is_bilinear(encoder: K3VisionEncoder) -> None:
+def test_interpolation_mode_is_bilinear(encoder: VisionTower) -> None:
     assert encoder.model.patch_embed.pos_emb.interpolation_mode == "bilinear"
 
 
-def test_tower_uses_eager_attention(encoder: K3VisionEncoder) -> None:
+def test_tower_uses_eager_attention(encoder: VisionTower) -> None:
     assert encoder.model.encoder.blocks[0].attn_implementation == "eager"
 
 
-def test_image_batch(encoder: K3VisionEncoder) -> None:
+def test_image_batch(encoder: VisionTower) -> None:
     images = make_images(IMAGE_COUNT)
     got = encoder.encode(images)
     assert tuple(got.shape) == (IMAGE_COUNT, 256, 4096)

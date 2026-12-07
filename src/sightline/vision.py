@@ -1,0 +1,118 @@
+"""Frozen vision towers, chosen by name.
+
+``TOWERS`` maps a name to the vendored code of a MoonViT tower (config, model and
+processor classes). ``load_tower`` builds the tower from the pinned configuration
+and the extracted weights. The output width and the token count are read from the
+tower, never hard-coded.
+
+The vendored eager attention builds a full ``(L, L)`` mask over the packed token
+sequence, so a multi-image batch would be quadratic in the total token count.
+``encode`` therefore runs one image per forward; the output is still
+``(batch, tokens, width)``.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from types import ModuleType
+
+import torch
+from PIL import Image
+from safetensors.torch import load_file
+
+from sightline.config import TowerConfig
+
+ALLOWED_ATTENTION = ("eager", "flash_attention_2")
+
+
+@dataclass(frozen=True)
+class TowerCode:
+    package: ModuleType
+    config_class: type
+    processor_class: type
+
+
+def _k3() -> TowerCode:
+    from sightline import vision_k3
+    from sightline.vision_k3.configuration_kimi_k3 import KimiK3Config
+    from sightline.vision_k3.kimi_k3_vision_processing import KimiK3VisionProcessor
+
+    return TowerCode(vision_k3, KimiK3Config, KimiK3VisionProcessor)
+
+
+def _k26() -> TowerCode:
+    from sightline import vision_k25
+    from sightline.vision_k25.configuration_kimi_k25 import KimiK25Config
+    from sightline.vision_k25.kimi_k25_vision_processing import KimiK25VisionProcessor
+
+    return TowerCode(vision_k25, KimiK25Config, KimiK25VisionProcessor)
+
+
+TOWERS = {"k3": _k3, "k26": _k26}
+
+
+class VisionTower:
+    def __init__(self, model: torch.nn.Module, processor, vt_config, *, device, dtype) -> None:
+        self.device = torch.device(device)
+        self.dtype = dtype
+        self.model = model.to(device=self.device, dtype=dtype).eval()
+        self.processor = processor
+        self.merge_kernel_size = tuple(vt_config.merge_kernel_size)
+        self.patch_size = vt_config.patch_size
+        kernel_h, kernel_w = self.merge_kernel_size
+        # Merged patches concatenate kernel_h * kernel_w hidden vectors.
+        self.width = vt_config.hidden_size * kernel_h * kernel_w
+
+    def n_visual_tokens(self, grid_thws: torch.Tensor) -> int:
+        """Merged token count for the first image in ``grid_thws``."""
+
+        _, height, width = (int(v) for v in grid_thws[0].tolist())
+        kernel_h, kernel_w = self.merge_kernel_size
+        return (height // kernel_h) * (width // kernel_w)
+
+    def tokens_for(self, image: Image.Image) -> int:
+        return self.n_visual_tokens(self.preprocess([image])[1])
+
+    def preprocess(self, images: Sequence[Image.Image]) -> tuple[torch.Tensor, torch.Tensor]:
+        medias = [{"type": "image", "image": image.convert("RGB")} for image in images]
+        batch = self.processor.preprocess(medias, return_tensors="pt")
+        pixel_values = batch["pixel_values"].to(device=self.device, dtype=self.dtype)
+        return pixel_values, batch["grid_thws"].to(device=self.device)
+
+    def encode(self, images: Sequence[Image.Image]) -> torch.Tensor:
+        outputs = []
+        for image in images:
+            pixel_values, grid_thws = self.preprocess([image])
+            with torch.no_grad():
+                features = self.model(pixel_values, grid_thws)
+            outputs.append(features[0].reshape(features[0].shape[0], -1))
+        return torch.stack(outputs, dim=0)
+
+
+def _tower_state(weights: str | Path) -> dict[str, torch.Tensor]:
+    prefix = "vision_tower."
+    state = load_file(str(weights))
+    return {k[len(prefix) :]: v for k, v in state.items() if k.startswith(prefix)}
+
+
+def load_tower(cfg: TowerConfig, device="cpu") -> VisionTower:
+    if cfg.name not in TOWERS:
+        raise ValueError(f"unknown tower {cfg.name!r}; choose from {sorted(TOWERS)}")
+    if cfg.attn_backend not in ALLOWED_ATTENTION:
+        raise ValueError(f"tower attn_backend must be one of {ALLOWED_ATTENTION}")
+    code = TOWERS[cfg.name]()
+    code_dir = Path(code.package.__file__).parent
+    vt_config = code.package.VisionTowerConfig(
+        code.config_class.from_pretrained(str(code_dir)).vision_config
+    )
+    vt_config._attn_implementation = cfg.attn_backend
+    model = code.package.MoonViT3dPretrainedModel(vt_config)
+    missing, unexpected = model.load_state_dict(_tower_state(cfg.weights), strict=False)
+    if missing or unexpected:
+        raise RuntimeError(f"tower weights: {len(missing)} missing, {len(unexpected)} unexpected")
+    preprocessor = json.loads((code_dir / "preprocessor_config.json").read_text())
+    processor = code.processor_class.from_dict(preprocessor)
+    return VisionTower(model, processor, vt_config, device=device, dtype=getattr(torch, cfg.dtype))
