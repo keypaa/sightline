@@ -48,3 +48,6 @@ experiments/m2a_*/claims.jsonl
 experiments/m2a_*/planted.jsonl
 experiments/m2a_*/verdicts*.jsonl
 experiments/m2a_*/archive/
+
+# Model exports (weights, manifest, card); see DECISIONS/0066.
+exports/
