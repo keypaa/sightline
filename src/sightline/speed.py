@@ -7,6 +7,7 @@ gradient gate in DECISIONS/0058.
 
 from __future__ import annotations
 
+import contextlib
 import types
 
 import torch
@@ -68,3 +69,19 @@ def apply_speed(model: nn.Module, enabled: set[str]) -> None:
         raise ValueError(f"unknown speed switches: {sorted(unknown)}")
     for name, setter in SPEED_SWITCHES.items():
         setter(model, name in enabled)
+
+
+@contextlib.contextmanager
+def eager(model: nn.Module):
+    """Run the reader without any speed switch, then restore the same switch objects.
+
+    Evaluation generates token by token, so a compiled forward would recompile at
+    every cache length. Restoring the saved objects keeps the training compile cache.
+    """
+
+    saved = {m: m.__dict__.pop("forward") for m in model.modules() if "forward" in m.__dict__}
+    try:
+        yield
+    finally:
+        for module, forward in saved.items():
+            module.forward = forward
