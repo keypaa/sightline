@@ -608,6 +608,24 @@ def grad_check(trainer, model, baseline: set[str], candidate: set[str], repeats:
     }
 
 
+# Adopted by the owner on 2026-12-07 (DECISIONS/0058), replacing the noise-floor gate.
+FP32_GATE_GRAD_FACTOR = 1.10
+FP32_GATE_LOSS_REL = 5e-3
+
+
+def fp32_gate(
+    *, baseline_grad: list[float], candidate_grad: list[float], candidate_loss_rel: float
+) -> dict:
+    """A switch may not sit further from fp32 than bf16 already does (plus 10%)."""
+
+    verdict = {
+        "grad": max(candidate_grad) <= FP32_GATE_GRAD_FACTOR * max(baseline_grad),
+        "loss": candidate_loss_rel <= FP32_GATE_LOSS_REL,
+    }
+    verdict["pass"] = all(verdict.values())
+    return verdict
+
+
 @contextlib.contextmanager
 def fp32_reference(trainer, model):
     """Run step 0 with the reader, projector inputs and maths in fp32, then restore.
@@ -644,7 +662,7 @@ def fp32_reference(trainer, model):
                     module._buffers[name] = buf.to(buffer_dtypes[key])
 
 
-def precision_check(trainer, model, repeats: int) -> dict:
+def precision_check(trainer, model, repeats: int, stack: set[str] | None = None) -> dict:
     """Distance of bf16 and of each speed switch from an fp32 reference gradient."""
 
     def rel(a: torch.Tensor, b: torch.Tensor) -> float:
@@ -659,7 +677,10 @@ def precision_check(trainer, model, repeats: int) -> dict:
         "fp32_self_rel": max(rel(g, ref_grad) for _, g in reference[1:]) if repeats > 1 else 0.0,
         "variants": {},
     }
-    for name, switches in [("bf16", set())] + [(k, {k}) for k in sorted(SPEED_SWITCHES)]:
+    variants = [("bf16", set())] + [(k, {k}) for k in sorted(SPEED_SWITCHES)]
+    if stack:
+        variants.append(("+".join(sorted(stack)), set(stack)))
+    for name, switches in variants:
         apply_speed(model, switches)
         runs = [trainer.loss_and_grad(step=0) for _ in range(repeats)]
         result["variants"][name] = {
@@ -668,6 +689,14 @@ def precision_check(trainer, model, repeats: int) -> dict:
             "grad_rel_vs_fp32": [rel(r[1], ref_grad) for r in runs],
         }
     apply_speed(model, set())
+    base = result["variants"]["bf16"]["grad_rel_vs_fp32"]
+    for name, variant in result["variants"].items():
+        if name != "bf16":
+            variant["gate"] = fp32_gate(
+                baseline_grad=base,
+                candidate_grad=variant["grad_rel_vs_fp32"],
+                candidate_loss_rel=variant["loss_rel_vs_fp32"],
+            )
     return result
 
 
@@ -979,7 +1008,8 @@ def main() -> int:
     trainer = make_trainer(args.lr)
 
     if args.precision_check:
-        result = precision_check(trainer, model, args.precision_check)
+        stack = {x for x in args.candidate.split(",") if x}
+        result = precision_check(trainer, model, args.precision_check, stack)
         result["peak_gpu_memory_mb"] = round(torch.cuda.max_memory_allocated() / 2**20, 1)
         record = build_record(
             Path("experiments/m1_speed/precision_check"),

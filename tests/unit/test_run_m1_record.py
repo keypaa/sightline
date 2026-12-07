@@ -185,3 +185,16 @@ def test_fp32_reference_runs_in_fp32_and_restores_every_bit() -> None:
         assert v.dtype == before[k][0]
         assert torch.equal(v, before[k][1])
     assert {k: v.dtype for k, v in model.named_buffers()} == buffers
+
+
+def test_fp32_gate_applies_the_adopted_thresholds() -> None:
+    runner = load_runner()
+    base = [0.229, 0.232, 0.232]
+    ok = runner.fp32_gate(baseline_grad=base, candidate_grad=[0.25, 0.25], candidate_loss_rel=4e-3)
+    assert ok == {"grad": True, "loss": True, "pass": True}
+    assert not runner.fp32_gate(baseline_grad=base, candidate_grad=[0.26], candidate_loss_rel=0.0)[
+        "grad"
+    ]
+    assert not runner.fp32_gate(baseline_grad=base, candidate_grad=[0.2], candidate_loss_rel=6e-3)[
+        "loss"
+    ]
