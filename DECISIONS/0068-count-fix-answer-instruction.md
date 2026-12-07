@@ -60,3 +60,12 @@
 - **Modal probes:** see NOTES.
 
 ## NOTES
+- **No-regression probe** (Modal, commit 4e57beb, `configs/m1_qwen3_k3.json` with an empty instruction, seed 0, micro-batch 8, no speed switches):
+  - **On an NVIDIA A10** (`experiments/phase6/regression_probe.txt`): the step-1 loss is 21.232345581054688, bit-identical to phases 1–5 [V]. The median step is 6.307 s against 6.273 s in phase 3, +0.5% [V].
+  - **On an NVIDIA A10G** (`experiments/phase6/regression_probe_a10g.txt`), an earlier attempt of the same probe:
+    - the step-1 loss was 21.27386474609375;
+    - the median step was 6.991 s.
+
+    This is the only probe that ever ran on an A10G; every other ran on an A10 [V]. Modal's A10G request can land on either. The difference is the GPU, not the code: the rerun of the same commit on an A10 reproduces the old value exactly [V].
+  - **Rule from now on:** a bit-identity check compares runs on the same GPU model, read from the probe's `device` line.
+- **m1c smoke** (`experiments/phase6/m1c_smoke.txt`, A10, 2 steps): it runs, with a step-1 loss of 6.989. That is far below M1's 21.23, as expected: the instructed prompt makes the answer form much easier to predict [I]. The output scale is unchanged (0.179983), because the instruction does not touch the features [V].
