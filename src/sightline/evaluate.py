@@ -55,20 +55,6 @@ def evaluate_controls(
     }
 
 
-def mean_loss_gap(
-    loss_fn: Callable[[object], float],
-    examples: Sequence[EvalExample],
-    feature_for: Callable[[EvalExample, str], object],
-) -> float:
-    if not examples:
-        return 0.0
-    gaps = [
-        loss_fn(feature_for(example, "blank")) - loss_fn(feature_for(example, "real"))
-        for example in examples
-    ]
-    return sum(gaps) / len(gaps)
-
-
 def normalise_answer(text: str) -> str:
     """The exact-match normalisation: case, surrounding space, trailing punctuation."""
 

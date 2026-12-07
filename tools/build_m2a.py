@@ -25,6 +25,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from sightline.io import read_jsonl, write_jsonl
 from sightline.m2a.coco_index import read_annotations
 from sightline.m2a.decontaminate import (
     REQUIRED_BENCHMARKS,
@@ -43,25 +44,6 @@ DEFAULT_ROOT = Path("experiments/m2a_build")
 DEFAULT_ANNOTATOR = "Qwen/Qwen3.6-27B-FP8"
 DEFAULT_BASE_URL = "http://localhost:8000/v1"
 ANNOTATE_ENGINE = "vllm"
-
-
-def read_jsonl(path: Path) -> list[dict]:
-    if not path.exists():
-        return []
-    rows = []
-    with path.open(encoding="utf-8") as handle:
-        for line in handle:
-            line = line.strip()
-            if line:
-                rows.append(json.loads(line))
-    return rows
-
-
-def write_jsonl(path: Path, rows: list[dict]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8") as handle:
-        for row in rows:
-            handle.write(json.dumps(row) + "\n")
 
 
 def report(stage: str, incoming: int, kept: int, dropped: int, **extra) -> None:

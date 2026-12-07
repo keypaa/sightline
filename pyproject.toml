@@ -33,7 +33,7 @@ torch = { index = "pytorch-cu130" }
 packages = ["src/sightline"]
 
 [tool.pytest.ini_options]
-pythonpath = ["src"]
+pythonpath = ["src", "."]
 testpaths = ["tests"]
 addopts = "-q -m 'not slow'"
 markers = ["slow: long-running local test (skipped by default)"]
@@ -47,4 +47,29 @@ target-version = "py312"
 extend-exclude = ["src/sightline/vision_k3", "src/sightline/vision_k25"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B"]
+select = ["E", "F", "I", "UP", "B", "C90"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 5
+
+# Complexity debt (DECISIONS/0059). This list may only shrink: fix a file, then delete its line.
+[tool.ruff.lint.per-file-ignores]
+"modal/wp10_overfit.py" = ["C901"]
+"src/sightline/backbone.py" = ["C901"]
+"src/sightline/config.py" = ["C901"]
+"src/sightline/data/m1_synthetic.py" = ["C901"]
+"src/sightline/m2a/decontaminate.py" = ["C901"]
+"src/sightline/m2a/images.py" = ["C901"]
+"src/sightline/m2a/local_transport.py" = ["C901"]
+"src/sightline/m2a/manifest.py" = ["C901"]
+"src/sightline/m2a/transport.py" = ["C901"]
+"src/sightline/m2a/verifier_transport.py" = ["C901"]
+"src/sightline/m2a/verify.py" = ["C901"]
+"src/sightline/report_g1.py" = ["C901"]
+"tests/unit/test_m2a_annotate.py" = ["C901"]
+"tests/unit/test_m2a_images.py" = ["C901"]
+"tools/build_m2a.py" = ["C901"]
+"tools/m2a_annotator_pilot.py" = ["C901"]
+"tools/m2a_grounding.py" = ["C901"]
+"tools/m2a_review.py" = ["C901"]
+"tools/run_m1.py" = ["C901"]

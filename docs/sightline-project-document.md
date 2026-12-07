@@ -451,7 +451,7 @@ At roughly 10 hours a week, M0 to M5c is about 6 to 7 months \[I\] (5 months bef
 ```
 sightline/
   pyproject.toml  lockfile
-  README.md  CHARTER.md  EXPERIMENTS.md  DECISIONS/
+  README.md  AGENTS.md  DECISIONS/
   src/sightline/
     config.py     typed dataclasses; resolved config dumped per run
     data/         synthetic.py  manifest.py  splits.py
@@ -483,7 +483,7 @@ Interfaces, kept small and explicit:
 7. Cache equality: cached features match live features.
 8. Split hygiene: no template, source or perceptual-hash overlap between splits.
 
-**Practices.** One change per experiment. Configs are immutable after launch. Never overwrite results; archive negative results with the same metadata as successes. Exploration happens in notebooks, but logic lives in `src`. Vision-Adapter code enters only with a test and a one-line justification. Keep three living documents (README, a short CHARTER, an EXPERIMENTS log) and put each expensive decision in a short ADR.
+**Practices.** One change per experiment. Configs are immutable after launch. Never overwrite results; archive negative results with the same metadata as successes. Exploration happens in notebooks, but logic lives in `src`. Vision-Adapter code enters only with a test and a one-line justification. Keep the living documents short (README, AGENTS.md) and put each expensive decision in a short DECISIONS record.
 
 ## 12. Compute and budget
 

@@ -1,10 +1,17 @@
 @AGENTS.md
 
-# Claude Code notes
+# Claude Code
+- If the import above did not load, read `AGENTS.md` before anything else.
+- Start each phase or work package in plan mode, and wait for the owner's approval before editing.
+- Ask one specific question at a time. When a decision is needed, offer two options with their consequences.
+- Out-of-scope findings go in a NOTES section of the current DECISIONS record, not into the code.
 
-- The line above imports AGENTS.md. If it did not load in your session, open AGENTS.md and read it before doing anything else.
-- For each work package, start in plan mode: restate the goal, the tests and the acceptance criteria, then wait for approval before editing.
-- Ask one question at a time and keep it specific. Offer two options with consequences when a decision is needed.
-- Use the evidence tags [V], [S], [I] and [U] in everything you write, and prefer reading the actual file or running the check over recalling a fact.
-- Do not browse for facts that should come from the pinned checkpoints, configs and tokenizers in this repository.
-- Stay inside the current work package. If you notice something outside it, add a line to a NOTES section in DECISIONS/ instead of fixing it.
+<!-- zenno:superpowers-redirect -->
+## Zenno: Superpowers output location override
+
+When using the superpowers:writing-plans skill, save plans to `zenno/plans/`
+instead of the default `docs/superpowers/plans/`.
+
+When using the superpowers:brainstorming skill, save specs to `zenno/specs/`
+instead of the default `docs/superpowers/specs/`.
+<!-- zenno:superpowers-redirect -->

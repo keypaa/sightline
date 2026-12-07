@@ -24,6 +24,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from sightline.io import read_jsonl
 from sightline.m2a.annotate import annotate_one, annotate_row, prompt_hash
 from sightline.m2a.ids import new_run_id, now_iso
 from sightline.m2a.local_transport import LocalVLLM
@@ -70,11 +71,6 @@ def summarise(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "tokens_in_mean": sum(tokens_in) / len(tokens_in) if tokens_in else None,
         "tokens_out_mean": sum(tokens_out) / len(tokens_out) if tokens_out else None,
     }
-
-
-def read_jsonl(path: Path) -> list[dict[str, Any]]:
-    with path.open(encoding="utf-8") as handle:
-        return [json.loads(line) for line in handle if line.strip()]
 
 
 def write_report(path: Path, summary: dict[str, Any]) -> None:
@@ -147,7 +143,7 @@ def load_excluded(path: Path) -> set[Any]:
             entries = data.get("confirmed_ids") or data.get("ids") or data.get("decisions") or []
             return _ids_from(entries)
         return _ids_from(data)
-    return _ids_from(read_jsonl(path))
+    return _ids_from(read_jsonl(path, missing_ok=False))
 
 
 def exclude_ids(records: list[dict[str, Any]], excluded: set[Any]) -> list[dict[str, Any]]:
@@ -181,7 +177,7 @@ def main(argv: list[str] | None = None) -> int:
     if not args.fetched.exists():
         print(f"no fetched corpus at {args.fetched}; refusing to invent pilot images", flush=True)
         return 2
-    records = read_jsonl(args.fetched)
+    records = read_jsonl(args.fetched, missing_ok=False)
     if not records:
         print(f"fetched corpus at {args.fetched} is empty; nothing to pilot", flush=True)
         return 2

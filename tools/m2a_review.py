@@ -23,17 +23,11 @@ import random
 from pathlib import Path
 from typing import Any
 
+from sightline.io import read_jsonl
 from sightline.m2a.ids import now_iso
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 VERDICT_LABEL = {"true": "supported", "false": "contradicted", "can't-tell": "unsure"}
-
-
-def read_jsonl(path: Path) -> list[dict[str, Any]]:
-    path = Path(path)
-    if not path.exists():
-        return []
-    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
 
 
 def _verdict_rows(results: list[dict[str, Any]]) -> list[dict[str, Any]]:

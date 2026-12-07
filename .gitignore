@@ -34,3 +34,17 @@ wandb/
 .vscode/
 .idea/
 .DS_Store
+zenno/traces/
+zenno/telemetry/
+zenno/graph/
+
+# Bulk M2a data: rebuilt by tools/build_m2a.py, not committed (DECISIONS/0059)
+experiments/m2a_*/index.jsonl
+experiments/m2a_*/filtered.jsonl
+experiments/m2a_*/dropped.jsonl
+experiments/m2a_*/fetched.jsonl
+experiments/m2a_*/conversations.jsonl
+experiments/m2a_*/claims.jsonl
+experiments/m2a_*/planted.jsonl
+experiments/m2a_*/verdicts*.jsonl
+experiments/m2a_*/archive/

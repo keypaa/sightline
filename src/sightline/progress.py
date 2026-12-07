@@ -8,7 +8,6 @@ cudnn settle.
 
 from __future__ import annotations
 
-import sys
 from collections.abc import Callable
 from typing import Any
 
@@ -69,11 +68,3 @@ class ProgressPrinter:
 
 def _print_flushed(line: str) -> None:
     print(line, flush=True)
-
-
-def stderr_printer(total: int, every: int = 10, label: str = "") -> ProgressPrinter:
-    """Progress printer that writes to stderr so stdout stays parseable."""
-
-    return ProgressPrinter(
-        total, every, stream=lambda line: print(line, file=sys.stderr, flush=True), label=label
-    )

@@ -22,6 +22,8 @@ import random
 from pathlib import Path
 from typing import Any
 
+from sightline.io import read_jsonl, write_jsonl
+
 ATTRIBUTES = ("colour", "shape", "count", "position")
 
 # The question the labeller answers for each attribute. Kept next to the attribute so
@@ -46,19 +48,6 @@ def sample_ids(records: list[dict[str, Any]], n: int, seed: int) -> list[int]:
     if n <= 0 or n >= len(records):
         return [r["id"] for r in records]
     return [r["id"] for r in random.Random(seed).sample(list(records), n)]
-
-
-def read_jsonl(path: Path) -> list[dict[str, Any]]:
-    if not path.exists():
-        return []
-    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
-
-
-def write_jsonl(path: Path, rows: list[dict[str, Any]]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8") as handle:
-        for row in rows:
-            handle.write(json.dumps(row) + "\n")
 
 
 def blank_labels(records: list[dict[str, Any]], ids: list[int]) -> list[dict[str, Any]]:

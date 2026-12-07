@@ -117,6 +117,4 @@ def test_chunked_prefill_matches_single(reader) -> None:
             past_key_values=first.past_key_values,
             use_cache=True,
         )
-    torch.testing.assert_close(
-        single.logits[:, -1], second.logits[:, -1], rtol=0, atol=1e-4
-    )
+    torch.testing.assert_close(single.logits[:, -1], second.logits[:, -1], rtol=0, atol=1e-4)

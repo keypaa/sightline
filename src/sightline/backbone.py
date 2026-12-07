@@ -11,8 +11,6 @@ right padding. The same helpers are used for generation (WP3).
 
 from __future__ import annotations
 
-from typing import Protocol
-
 import torch
 
 
@@ -67,14 +65,3 @@ def make_position_ids(attention_mask: torch.Tensor) -> torch.Tensor:
     """Return ``(batch, seq)`` 1-D positions; padding gets position 0."""
 
     return (attention_mask.cumsum(dim=1) - 1).clamp(min=0)
-
-
-class ReaderAdapter(Protocol):
-    def compose(
-        self,
-        input_ids: torch.Tensor,
-        visual_embeds: torch.Tensor,
-        spans: list[tuple[int, int]],
-    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-        """Return ``(inputs_embeds, attention_mask, position_ids, labels)``."""
-        ...

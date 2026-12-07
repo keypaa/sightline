@@ -31,6 +31,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from sightline.io import read_jsonl, write_jsonl
 from sightline.m2a.ids import claim_id, now_iso
 from sightline.m2a.transport import TransportError
 
@@ -142,19 +143,6 @@ class ClaimResult:
         return bool(self.verdicts) and all(
             v.verdict in (VERDICT_TRUE, VERDICT_FALSE) and not v.error for v in self.verdicts
         )
-
-
-def read_jsonl(path: Path) -> list[dict[str, Any]]:
-    if not Path(path).exists():
-        return []
-    return [json.loads(line) for line in Path(path).read_text().splitlines() if line.strip()]
-
-
-def write_jsonl(path: Path, rows: list[dict[str, Any]]) -> None:
-    Path(path).parent.mkdir(parents=True, exist_ok=True)
-    with Path(path).open("w", encoding="utf-8") as handle:
-        for row in rows:
-            handle.write(json.dumps(row) + "\n")
 
 
 def classify_claim(question: str, answer: str) -> str:

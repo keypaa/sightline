@@ -19,7 +19,7 @@ Every reader adapter must pass the same tests. The Qwen3-1.7B M0 suite:
 The K3/K2.6 tower parity tests (`test_vision_k3_tower.py`, `test_vision_k26_tower.py`) are heavy and run on Modal:
 
 ```bash
-python3 modal/conformance.py
+python3 modal/run_tool.py -- pytest -m slow tests/conformance/test_vision_k3_tower.py tests/conformance/test_vision_k26_tower.py
 ```
 
 Run the Qwen3 suite locally:
