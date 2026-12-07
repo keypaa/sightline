@@ -15,6 +15,7 @@ dependencies = [
   "safetensors==0.8.0",
   "numpy==2.5.1",
   "huggingface-hub==1.25.1",
+  "pillow==12.3.0",
 ]
 
 [dependency-groups]
