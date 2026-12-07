@@ -1,0 +1,88 @@
+"""The frozen reader: a causal LM, its tokenizer and its chat template.
+
+Everything reader-specific is read from the config, the tokenizer or the model
+config, never written as a literal: the placeholder token id, the hidden size, the
+template keyword arguments. Swapping the reader is a config change.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import torch
+
+from sightline.config import ReaderConfig
+
+
+def _source(cfg: ReaderConfig) -> tuple[str, dict[str, Any]]:
+    """The local snapshot when it is complete enough to hold a config, else the pinned hub id."""
+
+    if cfg.local_dir and (Path(cfg.local_dir) / "config.json").exists():
+        return cfg.local_dir, {}
+    return cfg.model_id, {"revision": cfg.revision}
+
+
+def load_tokenizer(cfg: ReaderConfig):
+    from transformers import AutoTokenizer
+
+    name, kwargs = _source(cfg)
+    return AutoTokenizer.from_pretrained(name, **kwargs)
+
+
+@dataclass
+class Reader:
+    tok: Any
+    cfg: ReaderConfig
+    model: Any = None
+
+    @property
+    def placeholder_id(self) -> int:
+        token_id = self.tok.convert_tokens_to_ids(self.cfg.image_token)
+        if token_id is None or token_id == self.tok.unk_token_id:
+            raise ValueError(f"{self.cfg.image_token!r} is not a single token of this tokenizer")
+        return int(token_id)
+
+    @property
+    def hidden_size(self) -> int:
+        return int(self.model.config.hidden_size)
+
+    @property
+    def embedding(self) -> torch.Tensor:
+        return self.model.get_input_embeddings().weight
+
+    def render(self, content: str) -> str:
+        """One user turn through the reader's own template, ready for the answer."""
+
+        return self.tok.apply_chat_template(
+            [{"role": "user", "content": content}],
+            add_generation_prompt=True,
+            tokenize=False,
+            **self.cfg.chat_template_kwargs,
+        )
+
+    def prompt_ids(self, question: str, n_visual: int, device) -> torch.Tensor:
+        """``(1, seq)`` prompt ids with ``n_visual`` placeholders before the question."""
+
+        text = self.render(self.cfg.image_token * n_visual + question)
+        return self.tok(text, return_tensors="pt")["input_ids"].to(device)
+
+    def answer_ids(self, answer: str, device) -> torch.Tensor:
+        """``(1, n)`` supervised ids: the answer and the end token."""
+
+        ids = self.tok(answer + self.tok.eos_token, add_special_tokens=False, return_tensors="pt")
+        return ids["input_ids"].to(device)
+
+    def decode(self, ids: torch.Tensor) -> str:
+        return self.tok.decode(ids, skip_special_tokens=True)
+
+
+def load_reader(cfg: ReaderConfig, device) -> Reader:
+    from transformers import AutoModelForCausalLM
+
+    name, kwargs = _source(cfg)
+    model = AutoModelForCausalLM.from_pretrained(
+        name, dtype=getattr(torch, cfg.dtype), attn_implementation=cfg.attn_backend, **kwargs
+    )
+    return Reader(load_tokenizer(cfg), cfg, model.eval().to(device))

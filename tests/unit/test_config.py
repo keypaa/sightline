@@ -6,72 +6,98 @@ from pathlib import Path
 
 import pytest
 
-from sightline.config import Config, ConfigError, TrainingConfig, resolve_config
+from sightline.config import Config, ConfigError, TrainingConfig, apply_override, load_config
+
+ROOT = Path(__file__).resolve().parents[2]
+SHIPPED = ROOT / "configs" / "m1_qwen3_k3.json"
 
 
-def test_defaults_match_decisions() -> None:
-    cfg = Config()
-    assert cfg.encoder.canvas == 448
-    assert cfg.training.seeds == (0, 1, 2)
-    assert cfg.training.global_batch == 128
-    assert cfg.training.lr == pytest.approx(3e-4)
-    assert cfg.training.warmup_steps == 50
-    assert cfg.training.weight_decay == pytest.approx(0.1)
-    assert cfg.training.betas == (0.9, 0.95)
-    assert cfg.training.grad_clip == pytest.approx(1.0)
+def test_shipped_m1_config_is_the_recorded_recipe() -> None:
+    """LR from DECISIONS/0056, speed stack from 0058, the rest from the Baseten reference."""
+
+    cfg = load_config(SHIPPED)
+    t = cfg.training
+    assert t.lr == pytest.approx(3e-5)
+    assert t.speed == ("compile_reader",)
+    assert (t.micro_batch, t.global_batch, t.warmup_steps, t.max_steps) == (8, 128, 50, 2048)
+    assert (t.weight_decay, t.betas, t.grad_clip) == (0.1, (0.9, 0.95), 1.0)
     assert cfg.reader.revision == "70d244cc86ccca08cf5af4e1e306ecf908b1ad5e"
-    assert cfg.encoder.revision == "f831ab66814297da540d832a5235f8e904f29d06"
-    assert cfg.reader.attn_backend == "sdpa"
-    assert cfg.precision.frozen == "bfloat16"
-    assert cfg.precision.projector == "float32"
-    assert cfg.precision.optimizer_state == "float32"
+    assert cfg.reader.chat_template_kwargs == {"enable_thinking": False}
+    assert set(cfg.reader.chat_template_sha256) == {"tokenizer_sha256", "rendered_sha256"}
+    assert (cfg.tower.name, cfg.tower.revision) == (
+        "k3",
+        "f831ab66814297da540d832a5235f8e904f29d06",
+    )
+
+
+def test_shipped_config_round_trips_exactly() -> None:
+    data = json.loads(SHIPPED.read_text())
+    assert Config.from_dict(data).to_dict() == data
+
+
+def test_overrides_parse_json_values_and_keep_bare_strings() -> None:
+    cfg = load_config(
+        SHIPPED,
+        [
+            "training.lr=1e-4",
+            "training.speed=[]",
+            "eval.limit=30",
+            "run_name=probe",
+            "eval.limit=null",
+        ],
+    )
+    assert cfg.training.lr == pytest.approx(1e-4)
+    assert cfg.training.speed == ()
+    assert cfg.run_name == "probe"
+    assert cfg.eval.limit is None
+
+
+def test_override_creates_a_missing_section() -> None:
+    data: dict = {}
+    apply_override(data, "probe.steps=5")
+    assert load_config(None, ["probe.steps=5"]).probe.steps == data["probe"]["steps"] == 5
+
+
+@pytest.mark.parametrize("item", ["training.lr", "=3", "training.bogus=1", "bogus=1"])
+def test_bad_override_is_rejected(item: str) -> None:
+    with pytest.raises(ConfigError):
+        load_config(SHIPPED, [item])
 
 
 @pytest.mark.parametrize("seed", [0, 1, 2])
 def test_allowed_seeds(seed: int) -> None:
-    assert TrainingConfig(seeds=(seed,)).seeds == (seed,)
+    assert TrainingConfig(seed=seed).seed == seed
 
 
-def test_seed_42_is_rejected() -> None:
+@pytest.mark.parametrize("seed", [3, 42])
+def test_other_seeds_are_rejected(seed: int) -> None:
     with pytest.raises(ConfigError):
-        TrainingConfig(seeds=(42,))
+        TrainingConfig(seed=seed)
 
 
-def test_unknown_seed_is_rejected() -> None:
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"global_batch": 10, "micro_batch": 4},
+        {"lr": 0.0},
+        {"sweep_lrs": (1e-4, -1.0)},
+        {"betas": (0.9, 1.0)},
+        {"autocast": "int8"},
+    ],
+)
+def test_invalid_training_values_are_rejected(kwargs: dict) -> None:
     with pytest.raises(ConfigError):
-        TrainingConfig(seeds=(3,))
+        TrainingConfig(**kwargs)
 
 
-def test_micro_batch_must_divide_global_batch() -> None:
-    with pytest.raises(ConfigError):
-        TrainingConfig(global_batch=10, micro_batch=4)
-
-
-def test_resolved_config_is_json_serializable() -> None:
-    resolved = resolve_config(Config())
-    text = json.dumps(resolved)
-    for key in ("paths", "reader", "encoder", "projector", "training", "precision", "runtime"):
-        assert key in resolved, key
-    assert json.loads(text)["encoder"]["canvas"] == 448
-
-
-def test_from_dict_rejects_unknown_field() -> None:
-    with pytest.raises(ConfigError):
-        Config.from_dict({"bogus": 1})
-
-
-def test_from_dict_roundtrip() -> None:
-    cfg = Config()
-    data = json.loads(json.dumps(resolve_config(cfg)))
-    data.pop("runtime")
-    again = Config.from_dict(data)
-    assert again.encoder.canvas == 448
-    assert again.training.seeds == (0, 1, 2)
+def test_output_paths_follow_run_name_and_seed() -> None:
+    cfg = load_config(None, ["run_name=m1", "training.seed=2"])
+    assert cfg.experiment_dir == Path("experiments/m1/seed2")
+    assert cfg.checkpoint == Path("artifacts/m1/seed2/projector.pt")
 
 
 def test_no_seed_42_in_source() -> None:
-    root = Path(__file__).resolve().parents[2]
     pattern = re.compile(r"seed\s*[:=]\s*42\b")
-    for sub in ("src", "experiments"):
-        for path in (root / sub).rglob("*.py"):
+    for sub in ("src", "tools", "configs"):
+        for path in (ROOT / sub).rglob("*.py"):
             assert not pattern.search(path.read_text()), path

@@ -3,7 +3,10 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from sightline.config import load_config
 from sightline.record import RunRecord, git_state, library_versions
+
+SHIPPED = Path(__file__).resolve().parents[2] / "configs" / "m1_qwen3_k3.json"
 
 
 def test_run_record_has_required_sections(tmp_path: Path) -> None:
@@ -20,7 +23,7 @@ def test_run_record_has_required_sections(tmp_path: Path) -> None:
         "runtime",
         "models",
         "chat_template",
-        "seeds",
+        "seed",
         "environment",
         "attention_backend",
         "dtypes",
@@ -31,8 +34,9 @@ def test_run_record_has_required_sections(tmp_path: Path) -> None:
         assert key in data, key
     assert data["dry_run"] is True
     assert data["code"]["commit"]
-    assert data["seeds"] == [0, 1, 2]
+    assert data["seed"] == 0
     assert data["attention_backend"] == "sdpa"
+    assert data["tower_attention_backend"] == "eager"
 
 
 def test_metrics_jsonl_roundtrip(tmp_path: Path) -> None:
@@ -46,21 +50,20 @@ def test_metrics_jsonl_roundtrip(tmp_path: Path) -> None:
     assert json.loads(lines[1])["loss"] == 0.5
 
 
-def test_runtime_and_chat_template_overrides(tmp_path: Path) -> None:
+def test_runtime_and_config_are_recorded(tmp_path: Path) -> None:
+    cfg = load_config(SHIPPED, ["training.seed=2", "training.lr=1e-4"])
     rec = RunRecord(
         root=tmp_path,
-        dry_run=True,
-        runtime={"reader_hidden_size": 2048, "projector_hidden_width": 2048},
-        chat_template={
-            "tokenizer_sha256": "t",
-            "rendered_sha256": "r",
-            "enable_thinking": False,
-        },
+        config=cfg,
+        runtime={"reader_hidden_size": 2048, "reader_attn": "flash_attention_2"},
     )
     data = json.loads(rec.write().read_text())
+    assert data["config"] == cfg.to_dict()
+    assert data["seed"] == 2
     assert data["runtime"]["reader_hidden_size"] == 2048
-    assert data["config"]["runtime"]["reader_hidden_size"] == 2048
-    assert data["chat_template"]["rendered_sha256"] == "r"
+    assert data["attention_backend"] == "flash_attention_2"
+    assert data["chat_template"]["enable_thinking"] is False
+    assert data["chat_template"]["rendered_sha256"].startswith("1d91a8fe")
 
 
 def test_outcome_override(tmp_path: Path) -> None:
@@ -99,13 +102,3 @@ def test_rewrite_keeps_created_utc_and_updates_gpu_hours(tmp_path: Path) -> None
     assert second["created_utc"] == first["created_utc"]
     assert second["gpu_hours"] == 0.25
     assert second["outcome"] == "finished"
-
-
-def test_encoder_attention_backend_is_recorded(tmp_path: Path) -> None:
-    from sightline.config import Config, resolve_config
-
-    config = resolve_config(Config())
-    config["encoder"]["attn_backend"] = "eager"
-    data = json.loads(RunRecord(root=tmp_path, dry_run=False, config=config).write().read_text())
-    assert data["encoder_attention_backend"] == "eager"
-    assert data["attention_backend"] == "sdpa"

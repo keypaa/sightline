@@ -4,13 +4,12 @@ Every run writes a ``run.json`` and a ``metrics.jsonl``. A result without a run
 record does not exist, so the record is written before training starts and the
 metrics file is appended to as the run progresses.
 
-The dry run writes a complete record without loading a model: checkpoint-derived
-fields are present and explicitly ``None`` rather than omitted.
+The config section is the resolved ``Config`` the run used. Facts read from the
+loaded modules (widths, token counts, attention backends) go in ``runtime``.
 """
 
 from __future__ import annotations
 
-import argparse
 import importlib.metadata as metadata
 import json
 import platform
@@ -19,9 +18,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from sightline.config import Config, resolve_config
+from sightline.config import Config
 
-SCHEMA_VERSION = "0.1"
+SCHEMA_VERSION = "0.2"
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -107,22 +106,20 @@ class RunRecord:
         self,
         root: str | Path,
         *,
-        dry_run: bool,
-        config: dict[str, Any] | None = None,
+        config: Config | None = None,
+        runtime: dict[str, Any] | None = None,
+        outcome: str = "pending",
+        gpu_hours: float = 0.0,
+        dry_run: bool = False,
         run_id: str | None = None,
         repo: str | Path | None = None,
-        runtime: dict[str, Any] | None = None,
-        chat_template: dict[str, Any] | None = None,
-        outcome: str | None = None,
-        gpu_hours: float = 0.0,
     ) -> None:
         self.root = Path(root)
-        self.dry_run = dry_run
-        self.config = config if config is not None else resolve_config(Config())
-        self.runtime = runtime
-        self.chat_template = chat_template
+        self.config = (config or Config()).to_dict()
+        self.runtime = runtime or {}
         self.outcome = outcome
         self.gpu_hours = gpu_hours
+        self.dry_run = dry_run
         self.repo = find_repo(Path(repo) if repo is not None else Path.cwd())
         self.run_id = run_id or make_run_id(self.repo)
         # Fixed here so a record rewritten at the end of a run keeps its start time.
@@ -131,50 +128,37 @@ class RunRecord:
         self.metrics_path = self.root / "metrics.jsonl"
 
     def payload(self) -> dict[str, Any]:
-        reader = self.config["reader"]
-        encoder = self.config["encoder"]
-        training = self.config["training"]
-        config = dict(self.config)
-        if self.runtime is not None:
-            config["runtime"] = self.runtime
+        reader, tower = self.config["reader"], self.config["tower"]
         return {
             "schema_version": SCHEMA_VERSION,
             "run_id": self.run_id,
             "created_utc": self.created_utc,
             "dry_run": self.dry_run,
             "code": git_state(self.repo),
-            "config": config,
-            "runtime": config["runtime"],
+            "config": self.config,
+            "runtime": self.runtime,
             "models": {
-                "reader": {
-                    "model_id": reader["model_id"],
-                    "revision": reader["revision"],
-                    "tokenizer_revision": reader["revision"],
-                    "dtype": reader["dtype"],
-                },
-                "encoder": {
-                    "model_id": encoder["model_id"],
-                    "revision": encoder["revision"],
-                    "dtype": encoder["dtype"],
-                },
+                "reader": {k: reader[k] for k in ("model_id", "revision", "dtype")},
+                "tower": {k: tower[k] for k in ("name", "revision", "weights", "dtype")},
             },
-            "chat_template": self.chat_template
-            if self.chat_template is not None
-            else {
-                "tokenizer_sha256": None,
-                "rendered_sha256": None,
-                "enable_thinking": False,
+            "chat_template": {
+                **reader["chat_template_sha256"],
+                **reader["chat_template_kwargs"],
             },
-            "seeds": list(training["seeds"]),
+            "seed": self.config["training"]["seed"],
             "environment": {**library_versions(), **cuda_info()},
-            "attention_backend": reader["attn_backend"],
-            "encoder_attention_backend": encoder.get("attn_backend"),
-            "dtypes": self.config["precision"],
+            "attention_backend": self.runtime.get("reader_attn", reader["attn_backend"]),
+            "tower_attention_backend": self.runtime.get("tower_attn", tower["attn_backend"]),
+            "dtypes": {
+                "reader": reader["dtype"],
+                "tower": tower["dtype"],
+                "projector": "float32",
+                "optimizer_state": "float32",
+                "autocast": self.config["training"]["autocast"],
+            },
             "metrics_path": self.metrics_path.name,
             "gpu_hours": self.gpu_hours,
-            "outcome": self.outcome
-            if self.outcome is not None
-            else ("dry run: no model loaded" if self.dry_run else "pending"),
+            "outcome": self.outcome,
         }
 
     def write(self) -> Path:
@@ -186,28 +170,3 @@ class RunRecord:
     def append_metric(self, record: dict[str, Any]) -> None:
         with self.metrics_path.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(record, sort_keys=True) + "\n")
-
-
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Write a Sightline run record.")
-    parser.add_argument(
-        "--dry-run", action="store_true", help="write a record without loading a model"
-    )
-    parser.add_argument("--out", type=Path, default=Path("experiments/_dryrun"))
-    parser.add_argument("--config", type=Path, default=None, help="JSON config to resolve")
-    args = parser.parse_args(argv)
-
-    repo = find_repo(Path.cwd())
-    run_id = make_run_id(repo)
-    root = args.out / "runs" / run_id
-    config = None
-    if args.config is not None:
-        config = resolve_config(Config.from_dict(json.loads(args.config.read_text())))
-    record = RunRecord(root, dry_run=True, config=config, run_id=run_id, repo=repo)
-    path = record.write()
-    print(path)
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
