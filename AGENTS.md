@@ -41,8 +41,7 @@ Low loss, valid syntax or high exact match on a small set does not show that the
 
 ## Code limits
 - At most 500 lines per file. McCabe complexity at most 5 (ruff `C901`).
-- `tests/unit/test_repo_limits.py` enforces both.
-- Existing violators are listed in `pyproject.toml` as debt that may only shrink. Bring a file you touch under the limits.
+- `tests/unit/test_repo_limits.py` and ruff enforce both, with no exceptions outside the vendored code.
 - The vendored Kimi code (`src/sightline/vision_k3/`, `vision_k25/`) is exempt. Keep it byte-for-byte, with the Kimi licence notice.
 - No new dependency without a DECISIONS record.
 

@@ -5,16 +5,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from sightline.m2a.verify import (
-    Claim,
-    ClaimResult,
-    Verdict,
-    _claim_from_row,
-    claim_to_row,
-    judge_verdict_prompt_sha256,
-    summarise_planted,
-    verdict_row,
-)
+from sightline.m2a.claims import Claim, ClaimResult, Verdict, claim_from_row, claim_to_row
+from sightline.m2a.gate import summarise_planted
+from sightline.m2a.judge import judge_verdict_prompt_sha256, verdict_row
 
 CONVERSATIONS = [
     {
@@ -65,7 +58,7 @@ def test_claim_survives_a_round_trip():
     )
     row = claim_to_row(claim, source_run="run-1", extracted_at="2026-11-21T00:00:00+00:00")
 
-    restored = _claim_from_row(row)
+    restored = claim_from_row(row)
 
     assert restored.claim_id == "abc123"
     assert restored.claim == claim.claim
@@ -75,18 +68,17 @@ def test_claim_survives_a_round_trip():
 def test_prompt_hash_tracks_the_instruction_not_the_claim(monkeypatch):
     """The hash pins the judging instructions, so a prompt change is detectable."""
 
-    import sightline.m2a.verify as verify
+    import sightline.m2a.judge as judge
 
     first = judge_verdict_prompt_sha256()
     assert first == judge_verdict_prompt_sha256()
 
-    monkeypatch.setattr(verify, "JUDGE_INSTRUCTION", "different instructions")
+    monkeypatch.setattr(judge, "JUDGE_INSTRUCTION", "different instructions")
     assert judge_verdict_prompt_sha256() != first
 
 
 def test_extract_cli_writes_claim_ids(monkeypatch, tmp_path: Path):
     import sightline.m2a.verify as verify
-    from tools import m2a_annotator_pilot  # noqa: F401  (ensures tools import path)
 
     conversations = tmp_path / "pilot.jsonl"
     conversations.write_text("\n".join(json.dumps(r) for r in CONVERSATIONS) + "\n")

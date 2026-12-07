@@ -19,7 +19,9 @@ acceptable; for flat synthetic images it would not be.
 
 from __future__ import annotations
 
+import functools
 import hashlib
+from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -100,6 +102,22 @@ def fetch(record: dict[str, Any], cache_dir: Path, get: Callable[[str], bytes]) 
     return path
 
 
+def _stage_one(record: dict[str, Any], *, cache_dir: Path, get: Callable[[str], bytes]) -> str:
+    """Make one cached image match the manifest: "present", "downloaded" or "failed"."""
+
+    path = cache_dir / record["file_name"]
+    expected = str(record.get("sha256") or record.get("expected_sha256") or "")
+    if path.exists() and content_hash(path) == expected:
+        return "present"
+    path.unlink(missing_ok=True)
+    try:
+        fetch({**record, "expected_sha256": expected}, cache_dir, get)
+    except (ValueError, OSError):
+        path.unlink(missing_ok=True)
+        return "failed"
+    return "downloaded"
+
+
 def stage_images(
     records: list[dict[str, Any]],
     cache_dir: Path,
@@ -118,30 +136,10 @@ def stage_images(
 
     cache_dir = Path(cache_dir)
     cache_dir.mkdir(parents=True, exist_ok=True)
-
-    def work(record: dict[str, Any]) -> str:
-        path = cache_dir / record["file_name"]
-        expected = str(record.get("sha256") or record.get("expected_sha256") or "")
-        if path.exists() and content_hash(path) == expected:
-            return "present"
-        if path.exists():
-            path.unlink()
-        try:
-            fetch({**record, "expected_sha256": expected}, cache_dir, get)
-        except (ValueError, OSError):
-            path.unlink(missing_ok=True)
-            return "failed"
-        return "downloaded"
-
-    counts = {"n_present": 0, "n_downloaded": 0, "n_failed": 0}
+    work = functools.partial(_stage_one, cache_dir=cache_dir, get=get)
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        for outcome in pool.map(work, records):
-            counts[
-                {"present": "n_present", "downloaded": "n_downloaded", "failed": "n_failed"}[
-                    outcome
-                ]
-            ] += 1
-    return counts
+        outcomes = Counter(pool.map(work, records))
+    return {f"n_{name}": outcomes[name] for name in ("present", "downloaded", "failed")}
 
 
 def dedupe(

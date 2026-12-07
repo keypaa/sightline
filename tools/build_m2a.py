@@ -9,8 +9,8 @@ one stage and any stage can be re-run alone.
     python tools/build_m2a.py fetch     --cache artifacts/m2a_images --write-checksums --seed 0
     python tools/build_m2a.py annotate  --revision REV --quantization fp8 \
         --engine-version VER --chat-template-sha256 HASH
-    python tools/build_m2a.py manifest
     python tools/build_m2a.py decontaminate --benchmark-manifest benchmarks.json
+    python tools/build_m2a.py manifest        # excludes what decontaminate flagged
 
 Every stage prints how many records came in, how many were kept and how many were
 dropped, so a licence drop is a number rather than an absence.
@@ -19,6 +19,7 @@ dropped, so a licence drop is a number rather than an absence.
 from __future__ import annotations
 
 import argparse
+import functools
 import importlib
 import json
 import threading
@@ -83,36 +84,37 @@ def cmd_filter(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_fetch(args: argparse.Namespace) -> int:
-    incoming = read_jsonl(args.root / "filtered.jsonl")
-    if args.limit and args.limit < len(incoming):
-        incoming = sample_subset(list(incoming), args.limit, seed=args.seed)
-        print(
-            f"[fetch] sampled {len(incoming)} of {len(read_jsonl(args.root / 'filtered.jsonl'))}",
-            flush=True,
-        )
-    cache = Path(args.cache)
-    total = len(incoming)
-    done = 0
+def _fetch_one(record: dict, cache: Path) -> tuple[dict, str | None]:
+    """Fetch one image; a failure becomes a drop reason, never a crash of the stage."""
 
-    def work(record):
-        try:
-            path = fetch(record, cache, _get)
-            return {**record, "path": str(path), "sha256": content_hash(path)}, None
-        except Exception as exc:
-            return record, f"fetch-failed: {type(exc).__name__}: {exc}"
+    try:
+        path = fetch(record, cache, _get)
+    except Exception as exc:
+        return record, f"fetch-failed: {type(exc).__name__}: {exc}"
+    return {**record, "path": str(path), "sha256": content_hash(path)}, None
 
+
+def _fetch_all(incoming: list[dict], cache: Path, workers: int) -> tuple[list, list]:
     kept, dropped = [], []
-    with ThreadPoolExecutor(max_workers=args.workers) as pool:
-        for row, failure in pool.map(work, incoming):
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        work = functools.partial(_fetch_one, cache=cache)
+        for done, (row, failure) in enumerate(pool.map(work, incoming), start=1):
             if failure:
                 dropped.append({**row, "drop_reason": failure})
             else:
                 kept.append(row)
-            done += 1
             if done % 500 == 0:
-                print(f"[fetch] {done}/{total}", flush=True)
+                print(f"[fetch] {done}/{len(incoming)}", flush=True)
+    return kept, dropped
 
+
+def cmd_fetch(args: argparse.Namespace) -> int:
+    available = read_jsonl(args.root / "filtered.jsonl")
+    incoming = available
+    if args.limit and args.limit < len(available):
+        incoming = sample_subset(list(available), args.limit, seed=args.seed)
+        print(f"[fetch] sampled {len(incoming)} of {len(available)}", flush=True)
+    kept, dropped = _fetch_all(incoming, Path(args.cache), args.workers)
     hashes = {i: (r["sha256"], dhash(Path(r["path"]))) for i, r in enumerate(kept)}
     keyed = [{**r, "id": i, "order_seed": args.seed} for i, r in enumerate(kept)]
     deduped, dupes = dedupe(keyed, hashes)
@@ -140,21 +142,11 @@ def _get(url: str) -> bytes:
     return response.content
 
 
-def cmd_annotate(args: argparse.Namespace) -> int:
-    from sightline.m2a.annotate import (
-        annotate_row,
-        annotate_with_retry,
-        check_single_annotator,
-        declared_identity,
-        failed_row,
-        pending_records,
-        prompt_hash,
-    )
-    from sightline.m2a.ids import new_run_id, now_iso
-    from sightline.m2a.local_transport import LocalVLLM
+def _annotation_queue(args: argparse.Namespace) -> tuple[list, list, list, list]:
+    """(incoming in corpus order, done rows, all pending, pending this run)."""
+
+    from sightline.m2a.annotate import pending_records
     from sightline.m2a.order import apply_order, read_order
-    from sightline.m2a.provenance import annotator_fields
-    from sightline.m2a.transport import RateLimited, retry_loop
 
     incoming = read_jsonl(args.root / "fetched.jsonl")
     order_path = args.root / "order.jsonl"
@@ -162,18 +154,22 @@ def cmd_annotate(args: argparse.Namespace) -> int:
         # Resume must follow the recorded corpus order, not the order rows happened
         # to be completed in; filter pending only after applying it.
         incoming = apply_order(incoming, read_order(order_path))
-
     done_rows = read_jsonl(args.root / "conversations.jsonl")
     pending_all = pending_records(incoming, done_rows)
     pending = pending_all[: args.limit] if args.limit else pending_all
+    return incoming, done_rows, pending_all, pending
+
+
+def _annotator(args: argparse.Namespace, incoming: list[dict]) -> dict:
+    """The annotator identity every row of this run carries, built once."""
+
+    from sightline.m2a.annotate import prompt_hash
+    from sightline.m2a.provenance import annotator_fields
 
     # fetch pins order_seed on each kept row. Read it back rather than assuming the
     # annotate run used the same seed that generated order.jsonl.
     order_seed = incoming[0].get("order_seed", args.seed) if incoming else args.seed
-
-    # Built once: every row in this run carries the same annotator identity, and the
-    # record cannot shadow it when the result is merged in.
-    annotator = annotator_fields(
+    return annotator_fields(
         model=args.model,
         revision=args.revision,
         quantization=args.quantization,
@@ -185,79 +181,100 @@ def cmd_annotate(args: argparse.Namespace) -> int:
         order_seed=order_seed,
         temperature=args.temperature,
     )
+
+
+def _annotate_one(record: dict, *, model: str, call, annotator: dict, run_id: str) -> dict:
+    from sightline.m2a.annotate import annotate_row, annotate_with_retry, failed_row
+    from sightline.m2a.ids import now_iso
+    from sightline.m2a.transport import RateLimited
+
+    try:
+        result = annotate_with_retry(model, Path(record["path"]), call, annotator=annotator)
+        return annotate_row(record, result, run_id=run_id, created_at=now_iso())
+    except RateLimited:
+        # The only failure allowed to stop the pool: a quota error needs the whole
+        # run to pause, not just this image.
+        raise
+    except Exception as exc:
+        # Nothing else may stop the corpus. A bad image, an empty completion, a
+        # decode error: each becomes a failed row that resume will retry, with its
+        # type recorded so an unexpected path is visible in the data.
+        return failed_row(
+            record, f"{type(exc).__name__}: {exc}", run_id=run_id, created_at=now_iso()
+        )
+
+
+class _ConversationWriter:
+    """Append each annotated row as it arrives, refusing a second annotator."""
+
+    def __init__(self, out: Path, done_rows: list[dict], n_pending: int) -> None:
+        from sightline.m2a.annotate import declared_identity
+
+        self.out = out
+        # Computed once: rescanning every prior row per write is quadratic.
+        self.identity = declared_identity(done_rows)
+        self.n_pending = n_pending
+        self.finished = 0
+        self.failures: list[dict] = []
+        self.lock = threading.Lock()
+
+    def __call__(self, row: dict) -> None:
+        from sightline.m2a.annotate import check_single_annotator
+
+        with self.lock:
+            check_single_annotator(self.identity, row)
+            with self.out.open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps(row) + "\n")
+            if not row["parsed"]:
+                # Unparsed rows stay in conversations.jsonl so resume retries them;
+                # this list is the per-run audit of what came back unusable.
+                self.failures.append(row)
+            self.finished += 1
+            if self.finished % 50 == 0:
+                print(
+                    f"[annotate] {self.finished}/{self.n_pending} unparsed={len(self.failures)}",
+                    flush=True,
+                )
+
+
+def cmd_annotate(args: argparse.Namespace) -> int:
+    from sightline.m2a.ids import new_run_id
+    from sightline.m2a.local_transport import LocalVLLM
+    from sightline.m2a.transport import retry_loop
+
+    incoming, done_rows, pending_all, pending = _annotation_queue(args)
     # The call-time model wins in LocalVLLM, so pass the same string annotate_one
-    # records; the POST payload and the row provenance cannot disagree.
+    # records; the POST payload and the row provenance cannot disagree. Thinking is
+    # off: Qwen3.6 thinks by default and reasoning can use the whole token budget.
     call = LocalVLLM(
         args.model,
         base_url=args.base_url,
         temperature=args.temperature,
-        # Qwen3.6 thinks by default. Without this, reasoning can consume the whole
-        # token budget and return no JSON - the pilot already does this, so the
-        # corpus run must match it or the two stages differ.
         chat_template_kwargs={"enable_thinking": False},
     )
-
-    out = args.root / "conversations.jsonl"
-    # Compute the corpus's annotator identity once. Rescanning all prior rows on
-    # every write is quadratic and stalls a large resume.
-    corpus_identity = declared_identity(done_rows)
-    # One identity per invocation, so every row from this run is attributable.
-    run_id = new_run_id()
-    lock = threading.Lock()
-    finished = 0
-    unparsed = 0
-    failures: list[dict] = []
-
-    def work(record):
-        try:
-            result = annotate_with_retry(
-                args.model, Path(record["path"]), call, annotator=annotator
-            )
-            return annotate_row(record, result, run_id=run_id, created_at=now_iso())
-        except RateLimited:
-            # The only failure allowed to stop the pool: a quota error needs the
-            # whole run to pause, not just this image.
-            raise
-        except Exception as exc:
-            # Nothing else may stop the corpus. A bad image, an empty completion,
-            # a decode error - all become a failed row that resume will retry.
-            # The type is recorded so an unexpected path is visible in the data.
-            return failed_row(
-                record, f"{type(exc).__name__}: {exc}", run_id=run_id, created_at=now_iso()
-            )
-
-    def on_row(row):
-        nonlocal finished, unparsed
-        with lock:
-            # Reject a second annotator before the row lands, not in the manifest.
-            check_single_annotator(corpus_identity, row)
-            with out.open("a", encoding="utf-8") as handle:
-                handle.write(json.dumps(row) + "\n")
-            if not row["parsed"]:
-                # Unparsed rows stay in conversations.jsonl so resume retries them;
-                # this file is the per-run audit of what came back unusable.
-                failures.append(row)
-            finished += 1
-            unparsed += int(not row["parsed"])
-            if finished % 50 == 0:
-                print(f"[annotate] {finished}/{len(pending)} unparsed={unparsed}", flush=True)
-
+    work = functools.partial(
+        _annotate_one,
+        model=args.model,
+        call=call,
+        annotator=_annotator(args, incoming),
+        run_id=new_run_id(),  # one identity per invocation
+    )
+    writer = _ConversationWriter(args.root / "conversations.jsonl", done_rows, len(pending))
     completed, waits = retry_loop(
         pending,
         work,
-        on_row,
+        writer,
         workers=args.workers,
         empty_limit=args.empty_limit,
         wait_seconds=args.wait_seconds,
         max_waits=args.max_waits,
     )
-    write_jsonl(args.root / "annotate_failures.jsonl", failures)
-
+    write_jsonl(args.root / "annotate_failures.jsonl", writer.failures)
     report(
         "annotate",
         len(incoming),
         completed,
-        unparsed,
+        len(writer.failures),
         already_done=len(incoming) - len(pending_all),
         attempted=len(pending),
         waits=waits,
@@ -338,9 +355,14 @@ def cmd_corpus_manifest(args: argparse.Namespace) -> int:
 
 
 def cmd_manifest(args: argparse.Namespace) -> int:
+    from sightline.m2a.decontaminate import contaminated_ids
+
+    excluded = contaminated_ids(args.root)
     rows = read_jsonl(args.root / "conversations.jsonl")
+    clean = [row for row in usable_records(rows) if row.get("id") not in excluded]
     result = manifest(args.root / "conversations.jsonl", seed=args.seed)
-    for name, part in splits(usable_records(rows), seed=args.seed).items():
+    result["excluded_contaminated"] = sum(1 for row in rows if row.get("id") in excluded)
+    for name, part in splits(clean, seed=args.seed).items():
         write_jsonl(args.root / f"split_{name}.jsonl", part)
         result.setdefault("splits", {})[name] = len(part)
     (args.root / "manifest.json").write_text(json.dumps(result, indent=2))

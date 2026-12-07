@@ -18,24 +18,27 @@ def image_bytes() -> bytes:
     return buffer.getvalue()
 
 
+CHECKER = [
+    [col * 8, row * 8, col * 8 + 7, row * 8 + 7]
+    for row in range(8)
+    for col in range(8)
+    if (row + col) % 2 == 0
+]
+PATTERNS = {
+    "left-bright": [[0, 0, 31, 63]],
+    "right-bright": [[32, 0, 63, 63]],
+    "top-bright": [[0, 0, 63, 31]],
+    "checker": CHECKER,
+}
+
+
 def write_pattern(path: Path, kind: str) -> Path:
     """Write an image with a recognisable gradient structure."""
 
     image = Image.new("RGB", (64, 64), (0, 0, 0))
     draw = ImageDraw.Draw(image)
-    if kind == "left-bright":
-        draw.rectangle([0, 0, 31, 63], fill=(255, 255, 255))
-    elif kind == "right-bright":
-        draw.rectangle([32, 0, 63, 63], fill=(255, 255, 255))
-    elif kind == "top-bright":
-        draw.rectangle([0, 0, 63, 31], fill=(255, 255, 255))
-    elif kind == "checker":
-        for row in range(8):
-            for col in range(8):
-                if (row + col) % 2 == 0:
-                    draw.rectangle(
-                        [col * 8, row * 8, col * 8 + 7, row * 8 + 7], fill=(255, 255, 255)
-                    )
+    for box in PATTERNS.get(kind, []):
+        draw.rectangle(box, fill=(255, 255, 255))
     image.save(path)
     return path
 

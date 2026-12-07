@@ -53,20 +53,14 @@ class LocalVLLM:
         self.temperature = temperature
         self.max_tokens = max_tokens
 
-    def __call__(
-        self, model: str, image_path: Path, prompt: str
-    ) -> tuple[str, dict[str, Any] | None]:
+    def _payload(self, model: str, image_path: Path, prompt: str) -> dict[str, Any]:
         image_path = Path(image_path)
         fmt = sniff_image(image_path)
         if fmt is None:
             raise TransportError(f"not an image: {image_path}")
         b64 = base64.b64encode(image_path.read_bytes()).decode("ascii")
-
         content: list[dict[str, Any]] = [
-            {
-                "type": "image_url",
-                "image_url": {"url": f"data:image/{fmt.lower()};base64,{b64}"},
-            },
+            {"type": "image_url", "image_url": {"url": f"data:image/{fmt.lower()};base64,{b64}"}},
             {"type": "text", "text": prompt},
         ]
         payload: dict[str, Any] = {
@@ -77,25 +71,26 @@ class LocalVLLM:
         }
         if self.chat_template_kwargs is not None:
             payload["chat_template_kwargs"] = self.chat_template_kwargs
+        return payload
 
+    def __call__(
+        self, model: str, image_path: Path, prompt: str
+    ) -> tuple[str, dict[str, Any] | None]:
         response = requests.post(
             f"{self.base_url}/chat/completions",
-            json=payload,
+            json=self._payload(model, image_path, prompt),
             headers={"Content-Type": "application/json"},
             timeout=_TIMEOUT_S,
         )
-
         if response.status_code == 429:
             raise RateLimited(status=response.status_code, message=_error_message(response))
         if response.status_code != 200:
             raise TransportError(f"vLLM HTTP {response.status_code}: {_error_message(response)}")
-
         body = response.json()
         text = body["choices"][0]["message"]["content"]
         usage = body["usage"]
-        tokens = {"input": usage["prompt_tokens"], "output": usage["completion_tokens"]}
         # An HTTP 200 with content=None happens when reasoning consumes the whole
         # budget. That is a failed annotation, not a blank answer to parse.
         if not text:
             raise TransportError("vLLM returned no content")
-        return text, tokens
+        return text, {"input": usage["prompt_tokens"], "output": usage["completion_tokens"]}

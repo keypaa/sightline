@@ -53,18 +53,3 @@ select = ["E", "F", "I", "UP", "B", "C90"]
 [tool.ruff.lint.mccabe]
 max-complexity = 5
 
-# Complexity debt (DECISIONS/0059). This list may only shrink: fix a file, then delete its line.
-[tool.ruff.lint.per-file-ignores]
-"src/sightline/m2a/decontaminate.py" = ["C901"]
-"src/sightline/m2a/images.py" = ["C901"]
-"src/sightline/m2a/local_transport.py" = ["C901"]
-"src/sightline/m2a/manifest.py" = ["C901"]
-"src/sightline/m2a/transport.py" = ["C901"]
-"src/sightline/m2a/verifier_transport.py" = ["C901"]
-"src/sightline/m2a/verify.py" = ["C901"]
-"tests/unit/test_m2a_annotate.py" = ["C901"]
-"tests/unit/test_m2a_images.py" = ["C901"]
-"tools/build_m2a.py" = ["C901"]
-"tools/m2a_annotator_pilot.py" = ["C901"]
-"tools/m2a_grounding.py" = ["C901"]
-"tools/m2a_review.py" = ["C901"]

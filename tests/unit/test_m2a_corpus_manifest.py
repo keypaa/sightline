@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from sightline.io import write_jsonl
 from sightline.m2a.corpus_manifest import build
-from sightline.m2a.verify import write_jsonl
 
 
 def test_manifest_reports_error_free_rates_only(tmp_path: Path):

@@ -9,6 +9,12 @@ from sightline.m2a.manifest import manifest, splits, usable_records
 TOKENS_PER_CONVERSATION = 3179
 
 
+def clean_decontamination(root: Path, hits: list[dict] | None = None) -> None:
+    hits = hits or []
+    (root / "decontamination.jsonl").write_text("".join(json.dumps(h) + "\n" for h in hits))
+    (root / "decontamination_report.json").write_text(json.dumps({"n_contaminated": len(hits)}))
+
+
 def records(n: int) -> list[dict]:
     return [
         {"id": i, "source": "coco", "hash": i * 7, "license_name": "CC BY 4.0"} for i in range(n)
@@ -190,6 +196,7 @@ def test_cmd_manifest_collision_count_matches_written_splits(tmp_path: Path) -> 
         for i in range(20)
     ]
     (root / "conversations.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    clean_decontamination(root)
 
     build_m2a.cmd_manifest(argparse.Namespace(root=root, seed=1))
 
@@ -202,3 +209,43 @@ def test_cmd_manifest_collision_count_matches_written_splits(tmp_path: Path) -> 
     assert written == set(range(20))
     assert result["n_cross_split_hash_collisions"] == 2
     assert result["order_seed"] == 7
+
+
+def _manifest_run(tmp_path: Path, hits: list[dict] | None, *, decontaminated: bool = True):
+    import argparse
+
+    from tools import build_m2a
+
+    root = tmp_path / "run"
+    root.mkdir()
+    rows = [{"id": i, "parsed": True, "sha256": f"h{i}"} for i in range(20)]
+    (root / "conversations.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    if decontaminated:
+        clean_decontamination(root, hits)
+    build_m2a.cmd_manifest(argparse.Namespace(root=root, seed=0))
+    written = {
+        row["id"]
+        for name in ("train", "val", "test")
+        for row in build_m2a.read_jsonl(root / f"split_{name}.jsonl")
+    }
+    return written, json.loads((root / "manifest.json").read_text())
+
+
+def test_a_contaminated_image_enters_no_split(tmp_path: Path) -> None:
+    """decontamination.jsonl was written but never read, so flagged images were trained on."""
+
+    hits = [
+        {"id": 3, "benchmark": "BLINK", "sha256": "h3", "similarity": 1.0},
+        {"id": 3, "benchmark": "MMMU-Pro", "sha256": "h3", "similarity": 0.97},
+        {"id": 11, "benchmark": "BLINK", "sha256": "h11", "similarity": 1.0},
+    ]
+    written, result = _manifest_run(tmp_path, hits)
+    assert written == set(range(20)) - {3, 11}
+    assert result["excluded_contaminated"] == 2
+
+
+def test_the_manifest_stage_needs_a_decontamination_report(tmp_path: Path) -> None:
+    import pytest
+
+    with pytest.raises(FileNotFoundError, match="decontaminate"):
+        _manifest_run(tmp_path, None, decontaminated=False)

@@ -85,31 +85,33 @@ def find_contamination(
 
     if sscd_similarity is not None and benchmark_images is None:
         raise ValueError("similarity requires benchmark_images (sha256 -> Path)")
-
-    rows: list[dict[str, Any]] = []
+    rows = []
     for record in records:
-        sha = record["sha256"]
-        record_path = Path(record["path"]) if record.get("path") else None
         for name in sorted(benchmark):
-            hashes = benchmark[name]
-            if sha in hashes:
+            score = _match_score(record, benchmark[name], sscd_similarity, benchmark_images)
+            if score >= threshold:
                 rows.append(
-                    {"id": record["id"], "benchmark": name, "sha256": sha, "similarity": 1.0}
-                )
-                continue
-            if sscd_similarity is None or record_path is None:
-                continue
-            best = 0.0
-            for bench_sha in sorted(hashes):
-                image_path = benchmark_images.get(bench_sha) if benchmark_images else None
-                if image_path is None:
-                    continue
-                best = max(best, sscd_similarity(record_path, image_path))
-            if best >= threshold:
-                rows.append(
-                    {"id": record["id"], "benchmark": name, "sha256": sha, "similarity": best}
-                )
+                    {"id": record["id"], "benchmark": name, "sha256": record["sha256"],
+                     "similarity": score}
+                )  # fmt: skip
     return rows
+
+
+def _match_score(
+    record: dict[str, Any],
+    hashes: set[str],
+    sscd_similarity: SscdSimilarity | None,
+    benchmark_images: Mapping[str, Path] | None,
+) -> float:
+    """1.0 for an exact sha256 match, else the best SSCD score, else 0."""
+
+    if record["sha256"] in hashes:
+        return 1.0
+    if sscd_similarity is None or not record.get("path"):
+        return 0.0
+    images = benchmark_images or {}
+    paths = [images[sha] for sha in sorted(hashes) if sha in images]
+    return max((sscd_similarity(Path(record["path"]), path) for path in paths), default=0.0)
 
 
 def write_report(
@@ -143,3 +145,19 @@ def write_report(
         "n_contaminated": len(rows),
         "per_benchmark": per_benchmark,
     }
+
+
+def contaminated_ids(root: Path) -> set[Any]:
+    """Ids the decontaminate stage flagged, for the manifest stage to exclude.
+
+    The report must exist: a corpus that was never checked has no decontamination
+    claim, so splitting it would silently skip DECISIONS/0046 measurement #1.
+    """
+
+    if not (Path(root) / "decontamination_report.json").exists():
+        raise FileNotFoundError(
+            f"{root}/decontamination_report.json is missing: run the decontaminate stage first"
+        )
+    hits = Path(root) / "decontamination.jsonl"
+    lines = hits.read_text().splitlines() if hits.exists() else []
+    return {json.loads(line)["id"] for line in lines if line.strip()}

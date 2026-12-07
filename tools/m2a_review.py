@@ -4,14 +4,15 @@ This is an instrument, not a convenience (``DECISIONS/0049``): the owner's revie
 set is sampled across verifier strata, and the recorded decisions become the
 human-side evidence for the verifier's accuracy.
 
-    python tools/m2a_review.py --claims claims.jsonl --images-dir artifacts/m2a_images \
+    python tools/m2a_review.py --verdicts verdicts.jsonl --images-dir artifacts/m2a_images \
         --out /tmp/review.html
+    python tools/m2a_review.py --merge m2a_review_decisions.json
 
 The page is self-contained, reads images over absolute file:// URLs, and stores
 decisions in browser local storage. Export writes a JSON file of decisions.
 
 Usage:
-    m2a_review.py [-h] [--claims PATH] [--images-dir PATH] [--out PATH]
+    m2a_review.py [-h] [--verdicts PATH] [--claims PATH] [--images-dir PATH] [--out PATH]
                   [--title TEXT] [--sample N] [--seed N]
 """
 
@@ -23,7 +24,7 @@ import random
 from pathlib import Path
 from typing import Any
 
-from sightline.io import read_jsonl
+from sightline.io import read_jsonl, write_jsonl
 from sightline.m2a.ids import now_iso
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -69,48 +70,37 @@ def _verdict_rows(results: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return cards
 
 
-def stratify(rows: list[dict[str, Any]], sample: int, seed: int) -> list[dict[str, Any]]:
-    """Sample across verifier strata, so the review measures verifier error.
+def _stratum(row: dict[str, Any]) -> str | None:
+    verdicts = {v.get("verdict") for v in row["verdicts"]}
+    if len(verdicts) > 1:
+        return "disagree"
+    return {frozenset({"true"}): "agree_true", frozenset({"false"}): "agree_false"}.get(
+        frozenset(verdicts)
+    )
 
-    Disagreement rows are the informative ones, so they are over-sampled; agreement
-    rows are included in both directions so acquiescence stays visible.
+
+def stratify(rows: list[dict[str, Any]], sample: int, seed: int) -> list[dict[str, Any]]:
+    """Sample the three strata of DECISIONS/0049 item 10, so the review measures the verifiers.
+
+    Half the budget goes to disagreement, the informative stratum; the rest is split
+    between agreement-true and agreement-false, so acquiescence stays visible. Any
+    budget a small stratum leaves unused is filled from the remaining rows.
     """
 
     if sample <= 0 or sample >= len(rows):
         return rows
-
-    disagree = [r for r in rows if r["contradicted"]]
-    agree_true = [
-        r
-        for r in rows
-        if not r["contradicted"]
-        and r["verdicts"]
-        and all(v.get("verdict") == "true" for v in r["verdicts"])
-    ]
-    agree_false = [
-        r
-        for r in rows
-        if not r["contradicted"]
-        and r["verdicts"]
-        and all(v.get("verdict") == "can't-tell" for v in r["verdicts"])
-    ]
-
-    rng = random.Random(seed)
-    picked: list[dict[str, Any]] = []
-    # Half the budget on disagreement, split the rest across the two agreement strata.
+    strata: dict[str | None, list[dict[str, Any]]] = {}
+    for row in rows:
+        strata.setdefault(_stratum(row), []).append(row)
     n_disagree = max(1, sample // 2)
     n_each = max(1, (sample - n_disagree) // 2)
-
-    for pool, n in ((disagree, n_disagree), (agree_true, n_each), (agree_false, n_each)):
-        if not pool:
-            continue
+    rng = random.Random(seed)
+    picked: list[dict[str, Any]] = []
+    for name, n in (("disagree", n_disagree), ("agree_true", n_each), ("agree_false", n_each)):
+        pool = strata.get(name, [])
         picked.extend(rng.sample(pool, min(n, len(pool))))
-
-    remaining = sample - len(picked)
-    if remaining > 0:
-        leftovers = [r for r in rows if r not in picked]
-        picked.extend(rng.sample(leftovers, min(remaining, len(leftovers))))
-
+    leftovers = [r for r in rows if r not in picked]
+    picked.extend(rng.sample(leftovers, min(sample - len(picked), len(leftovers))))
     return picked[:sample]
 
 
@@ -143,34 +133,27 @@ def _card_verdict(row: dict[str, Any]) -> str:
     return "unsure"
 
 
-def render(rows: list[dict[str, Any]], out: Path, images_dir: Path, title: str) -> None:
-    """Write a single self-contained page."""
+def _image_html(row: dict[str, Any], images_dir: Path) -> str:
+    image_path = row.get("path")
+    if not image_path and row.get("image_id") is not None:
+        image_path = str(images_dir / f"{int(row['image_id']):012d}.jpg")
+    candidate = Path(image_path) if image_path else None
+    if candidate is not None and not candidate.is_absolute():
+        candidate = (PROJECT_ROOT / candidate).resolve()
+    if candidate is None or not candidate.exists():
+        return '<div class="noimg">image not found</div>'
+    return f'<img loading="lazy" src="{candidate.as_uri()}" alt="image {row.get("image_id")}">'
 
-    cards = []
-    for row in rows:
-        image_path = row.get("path")
-        if not image_path and row.get("image_id") is not None:
-            image_path = str(images_dir / f"{int(row['image_id']):012d}.jpg")
-        uri = ""
-        if image_path:
-            candidate = Path(image_path)
-            if not candidate.is_absolute():
-                candidate = (PROJECT_ROOT / candidate).resolve()
-            if candidate.exists():
-                uri = candidate.as_uri()
-        img_html = (
-            f'<img loading="lazy" src="{uri}" alt="image {row.get("image_id")}">'
-            if uri
-            else '<div class="noimg">image not found</div>'
-        )
-        image_id = row.get("image_id")
-        turn = row.get("turn", "")
-        planted = '<span class="tag tag-planted">planted</span>' if row["planted"] else ""
-        card_verdict = _card_verdict(row)
-        cards.append(
-            f"""<article class="card" data-id="{image_id}" data-turn="{turn}"
-     data-claim-id="{row.get("claim_id") or ""}" data-verdict="{card_verdict}">
-  <div class="image">{img_html}</div>
+
+def _card_html(row: dict[str, Any], images_dir: Path) -> str:
+    image_id = row.get("image_id")
+    turn = row.get("turn", "")
+    claim_id = row.get("claim_id") or ""
+    planted = '<span class="tag tag-planted">planted</span>' if row["planted"] else ""
+    card_verdict = _card_verdict(row)
+    return f"""<article class="card" data-id="{image_id}" data-turn="{turn}"
+     data-claim-id="{claim_id}" data-verdict="{card_verdict}">
+  <div class="image">{_image_html(row, images_dir)}</div>
   <div class="body">
     <div class="head">
       <span class="type">{row["claim_type"]}</span>{planted}
@@ -181,13 +164,17 @@ def render(rows: list[dict[str, Any]], out: Path, images_dir: Path, title: str) 
     {_verdict_html(row["verdicts"])}
     <div class="decision">
       <span class="prompt">Your call</span>
-      <button class="agree" data-id="{image_id}" data-turn="{turn}">Verifiers right</button>
-      <button class="wrong" data-id="{image_id}" data-turn="{turn}">Verifiers wrong</button>
+      <button class="agree" data-claim-id="{claim_id}">Verifiers right</button>
+      <button class="wrong" data-claim-id="{claim_id}">Verifiers wrong</button>
     </div>
   </div>
 </article>"""
-        )
 
+
+def render(rows: list[dict[str, Any]], out: Path, images_dir: Path, title: str) -> None:
+    """Write a single self-contained page."""
+
+    cards = [_card_html(row, images_dir) for row in rows]
     template = (Path(__file__).parent / "m2a_review_template.html").read_text()
     # The cards belong inside <main>, before its closing tag. Appending them after
     # it would leave <main> empty: the page then has no content padding, and the
@@ -203,6 +190,12 @@ def render(rows: list[dict[str, Any]], out: Path, images_dir: Path, title: str) 
     )
 
 
+def _claim_ids_by_pair(claims_path: Path | None) -> dict[tuple, str]:
+    if claims_path is None or not Path(claims_path).exists():
+        return {}
+    return {(r.get("image_id"), r.get("turn")): r.get("claim_id") for r in read_jsonl(claims_path)}
+
+
 def merge_decisions(
     export: dict,
     out: Path,
@@ -211,39 +204,24 @@ def merge_decisions(
     reviewed_at: str,
     claims_path: Path | None = None,
 ) -> tuple[int, int]:
-    """Fold a review-page export into decisions.jsonl.
+    """Fold a review-page export into decisions.jsonl: one row per claim, the last call wins.
 
-    The browser page knows ``(image_id, turn)``; the corpus knows ``claim_id``.
-    When a claims file is given, every exported pair is resolved to its claim and
-    an unresolvable one is rejected rather than written — an orphan decision would
-    inflate the human-agreement rate without ever having been checked.
+    The page carries ``claim_id``; an export without one is resolved through the
+    claims file by ``(image_id, turn)``, and rejected when that fails, because an
+    orphan decision would count toward human agreement without being checked.
+    Returns (rows added or changed, rows rejected).
     """
 
-    claims_by_pair: dict[tuple, str] = {}
-    if claims_path is not None and Path(claims_path).exists():
-        for row in read_jsonl(Path(claims_path)):
-            claims_by_pair[(row.get("image_id"), row.get("turn"))] = row.get("claim_id")
-
-    added = 0
-    rejected = 0
-    out.parent.mkdir(parents=True, exist_ok=True)
-    already = set()
-    if out.exists():
-        for row in read_jsonl(out):
-            already.add((row.get("claim_id"), row.get("decision")))
-    with out.open("a", encoding="utf-8") as handle:
-        for entry in export.get("decisions") or []:
-            pair = (entry.get("image_id"), entry.get("turn"))
-            # Prefer the id the page carried; (image_id, turn) is the legacy key.
-            claim_id = entry.get("claim_id") or claims_by_pair.get(pair)
-            if claims_path is not None and claim_id is None:
-                rejected += 1
-                continue
-            if (claim_id, entry.get("decision")) in already:
-                # Re-merging the same export must not double-count human agreement.
-                continue
-            already.add((claim_id, entry.get("decision")))
-            row = {
+    by_pair = _claim_ids_by_pair(claims_path)
+    rows = {row["claim_id"]: row for row in read_jsonl(out)} if out.exists() else {}
+    changed = rejected = 0
+    for entry in export.get("decisions") or []:
+        pair = (entry.get("image_id"), entry.get("turn"))
+        claim_id = entry.get("claim_id") or by_pair.get(pair)
+        if claims_path is not None and claim_id is None:
+            rejected += 1
+        elif rows.get(claim_id, {}).get("decision") != entry.get("decision"):
+            rows[claim_id] = {
                 "claim_id": claim_id,
                 "image_id": pair[0],
                 "turn": pair[1],
@@ -252,15 +230,24 @@ def merge_decisions(
                 "reviewer": reviewer,
                 "reviewed_at": reviewed_at,
             }
-            handle.write(json.dumps(row) + "\n")
-            added += 1
-    return added, rejected
+            changed += 1
+    write_jsonl(out, list(rows.values()))
+    return changed, rejected
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--claims", type=Path, default=Path("experiments/m2a_grounding/claims.jsonl")
+        "--verdicts",
+        type=Path,
+        default=Path("experiments/m2a_grounding/verdicts.jsonl"),
+        help="judge output, one row per claim and verifier: the cards are built from it",
+    )
+    parser.add_argument(
+        "--claims",
+        type=Path,
+        default=Path("experiments/m2a_grounding/claims.jsonl"),
+        help="resolves an export without claim_id during --merge",
     )
     parser.add_argument("--images-dir", type=Path, default=Path("artifacts/m2a_images"))
     parser.add_argument("--out", type=Path, default=Path("/tmp/opencode/m2a_review.html"))
@@ -292,9 +279,9 @@ def main() -> int:
         print(f"[merge] {added} decisions written, {rejected} rejected", flush=True)
         return 0 if rejected == 0 else 1
 
-    rows = _verdict_rows(read_jsonl(args.claims))
+    rows = _verdict_rows(read_jsonl(args.verdicts))
     if not rows:
-        print(f"[review] no claim results in {args.claims}", flush=True)
+        print(f"[review] no verdict rows in {args.verdicts}", flush=True)
         return 1
     selected = stratify(rows, args.sample, args.seed)
     args.out.parent.mkdir(parents=True, exist_ok=True)

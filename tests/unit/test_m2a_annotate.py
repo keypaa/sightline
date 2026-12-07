@@ -131,6 +131,35 @@ def test_caller_without_annotator_records_no_model_provenance(tmp_path: Path) ->
     assert result["parsed"] is True
 
 
+def fake_vllm(seen: list, fail_id):
+    """A LocalVLLM stand-in that records its calls and fails to parse one image."""
+
+    class FakeVLLM:
+        def __init__(
+            self,
+            model: str,
+            *,
+            base_url: str,
+            temperature: float = 0.0,
+            chat_template_kwargs: dict | None = None,
+        ) -> None:
+            seen.append(("init", model, base_url, temperature))
+            assert chat_template_kwargs == {"enable_thinking": False}
+
+        def __call__(self, model: str, image_path: Path, prompt: str):
+            seen.append(("call", model))
+            text = "no json here" if Path(image_path).stem == str(fail_id) else GOOD
+            return text, {"input": 10, "output": 5}
+
+    return FakeVLLM
+
+
+def sync_retry_loop(pending, work, on_row, workers, **kwargs):
+    for record in pending:
+        on_row(work(record))
+    return len(pending), 0
+
+
 def test_cmd_annotate_uses_recorded_order_and_one_annotator(tmp_path: Path, monkeypatch) -> None:
     import argparse
 
@@ -158,27 +187,7 @@ def test_cmd_annotate_uses_recorded_order_and_one_annotator(tmp_path: Path, monk
 
     seen: list[tuple] = []
 
-    class FakeVLLM:
-        def __init__(
-            self,
-            model: str,
-            *,
-            base_url: str,
-            temperature: float = 0.0,
-            chat_template_kwargs: dict | None = None,
-        ) -> None:
-            seen.append(("init", model, base_url, temperature))
-            assert chat_template_kwargs == {"enable_thinking": False}
-
-        def __call__(self, model: str, image_path: Path, prompt: str):
-            seen.append(("call", model))
-            text = "no json here" if Path(image_path).stem == str(fail_id) else GOOD
-            return text, {"input": 10, "output": 5}
-
-    def sync_retry_loop(pending, work, on_row, workers, **kwargs):
-        for record in pending:
-            on_row(work(record))
-        return len(pending), 0
+    FakeVLLM = fake_vllm(seen, fail_id)
 
     monkeypatch.setattr("sightline.m2a.local_transport.LocalVLLM", FakeVLLM)
     monkeypatch.setattr("sightline.m2a.transport.retry_loop", sync_retry_loop)
@@ -205,17 +214,19 @@ def test_cmd_annotate_uses_recorded_order_and_one_annotator(tmp_path: Path, monk
     rows = build_m2a.read_jsonl(root / "conversations.jsonl")
     new_rows = rows[1:]
     assert [row["id"] for row in new_rows] == [ordered[0]["id"], fail_id]
-    for row in new_rows:
-        assert row["model"] == args.model
-        assert row["revision"] == "abc123"
-        assert row["quantization"] == "fp8"
-        assert row["engine"] == "vllm"
-        assert row["engine_version"] == "0.17.0"
-        assert row["prompt_sha256"] == prompt_hash()
-        assert row["chat_template_sha256"] == "deadbeefdeadbeef"
-        assert row["order_seed"] == 0
-        assert row["temperature"] == 0.0
-        assert row["image_sha256"]
+    provenance = {
+        "model": args.model,
+        "revision": "abc123",
+        "quantization": "fp8",
+        "engine": "vllm",
+        "engine_version": "0.17.0",
+        "prompt_sha256": prompt_hash(),
+        "chat_template_sha256": "deadbeefdeadbeef",
+        "order_seed": 0,
+        "temperature": 0.0,
+    }
+    assert all({k: row[k] for k in provenance} == provenance for row in new_rows)
+    assert all(row["image_sha256"] for row in new_rows)
 
     failures = build_m2a.read_jsonl(root / "annotate_failures.jsonl")
     assert [row["id"] for row in failures] == [fail_id]
