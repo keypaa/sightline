@@ -1,7 +1,8 @@
-"""JSON Lines helpers shared by the pipelines and tools."""
+"""File helpers shared by the pipelines and tools: JSON Lines and file hashes."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 from typing import Any
@@ -23,3 +24,13 @@ def write_jsonl(path: str | Path, rows: list[dict[str, Any]]) -> None:
     with path.open("w", encoding="utf-8") as handle:
         for row in rows:
             handle.write(json.dumps(row) + "\n")
+
+
+def file_sha256(path: str | Path, chunk: int = 1 << 24) -> str:
+    """SHA-256 of a file, read in chunks so a large checkpoint never sits in memory."""
+
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as handle:
+        while block := handle.read(chunk):
+            digest.update(block)
+    return digest.hexdigest()

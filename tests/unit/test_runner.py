@@ -73,7 +73,7 @@ def session(tmp_path: Path, monkeypatch, *overrides: str) -> runner.Session:
     tower = SimpleNamespace(
         device=torch.device("cpu"), width=WIDTH, encode=lambda imgs: torch.ones(1, N_VISUAL, WIDTH)
     )
-    dataset = SimpleNamespace(train=examples, test=examples)
+    dataset = SimpleNamespace(train=examples, val=examples, test=examples)
     frozen = parameter_hashes(reader.model)
     return runner.Session(cfg, reader, tower, dataset, [batch(0), batch(1)], frozen, "cpu")
 
@@ -122,7 +122,7 @@ def test_eval_runs_g1_on_the_saved_projector(tmp_path, monkeypatch) -> None:
     runner.train(s)
     result = runner.evaluate(session(tmp_path, monkeypatch))
     assert result["per_task"]["color"]["correct"] == [True, False]
-    events = metrics(s.cfg.experiment_dir / "metrics.jsonl")
+    events = metrics(s.cfg.experiment_dir / "eval" / "metrics.jsonl")
     g1_event = [m for m in events if m["event"] == "g1"][-1]
     assert (g1_event["eval_split"], g1_event["parser"], g1_event["seed"]) == ("test", "exact", 0)
 
@@ -154,3 +154,52 @@ def test_changed_reader_weight_fails_the_frozen_check(tmp_path, monkeypatch) -> 
         next(s.reader.model.parameters()).add_(1.0)
     with pytest.raises(AssertionError):
         runner.train(s)
+
+
+def test_an_eval_run_keeps_the_training_record(tmp_path, monkeypatch) -> None:
+    s = session(tmp_path, monkeypatch, "eval.after_train=false")
+    runner.train(s)
+    trained = (s.cfg.experiment_dir / "run.json").read_text()
+    runner.evaluate(session(tmp_path, monkeypatch))
+    assert (s.cfg.experiment_dir / "run.json").read_text() == trained
+    eval_record = json.loads((s.cfg.experiment_dir / "eval" / "run.json").read_text())
+    assert eval_record["outcome"] == "G1 evaluation only"
+
+
+def selecting(tmp_path, monkeypatch, *overrides: str) -> runner.Session:
+    return session(
+        tmp_path,
+        monkeypatch,
+        "eval.select_split=val",
+        "eval.select_size=2",
+        "eval.every=1",
+        "eval.patience=1",
+        *overrides,
+    )
+
+
+def test_selection_stops_at_patience_and_evaluates_the_best_step(tmp_path, monkeypatch) -> None:
+    # The stub reader always answers "red": every score ties, so step 1 stays the best.
+    s = selecting(tmp_path, monkeypatch)
+    result = runner.train(s)
+    events = metrics(s.cfg.experiment_dir / "metrics.jsonl")
+    scored = [m for m in events if m["event"] == "select"]
+    assert [(m["step"], m["new_best"]) for m in scored] == [(1, True), (2, False)]
+    final = [m for m in events if m["event"] == "select_result"][0]
+    assert (final["trained_steps"], final["selected_step"]) == (2, 1)
+    assert final["patience_exhausted"]
+    assert torch.load(s.cfg.best_checkpoint)["step"] == 1
+    assert result["per_task"]["color"]["correct"] == [True, False]
+
+
+def test_eval_mode_uses_the_selected_projector(tmp_path, monkeypatch) -> None:
+    runner.train(selecting(tmp_path, monkeypatch))
+    s = selecting(tmp_path, monkeypatch)
+    runner.evaluate(s)
+    summary = metrics(s.cfg.experiment_dir / "eval" / "metrics.jsonl")
+    assert any(m["event"] == "g1" for m in summary)
+
+
+def test_resume_refuses_a_selecting_run(tmp_path, monkeypatch) -> None:
+    with pytest.raises(SystemExit, match="select_split"):
+        runner.MODES["resume"](selecting(tmp_path, monkeypatch))

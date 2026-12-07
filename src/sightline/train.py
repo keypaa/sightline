@@ -74,6 +74,8 @@ class Trainer:
         self.trim_logits = trim_logits
         self.track_grad_norm = track_grad_norm
         self.on_step = on_step
+        # Set by a step hook to end training early (checkpoint selection, 0065).
+        self.stop = False
         self.step_times: deque[float] = deque(maxlen=50)
         self.grad_norms: deque = deque(maxlen=50)
         self.projector = projector.to(self.device)
@@ -176,7 +178,7 @@ class Trainer:
     def train(self, max_steps: int | None = None) -> list[float]:
         if max_steps is None:
             max_steps = self.max_steps
-        while self.step < max_steps:
+        while self.step < max_steps and not self.stop:
             self.train_step()
         return self.losses
 
