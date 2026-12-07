@@ -37,7 +37,7 @@ Low loss, valid syntax or high exact match on a small set does not show that the
 - **Chat template.** The reader's own, with thinking off. Loss is on the answer tokens plus the end token. A golden-string test pins the rendered prompt.
 - **Seeds.** 0, 1 and 2 only.
 - **Attention.** SDPA by default. FlashAttention 2 only after a parity test. The backend is recorded in every run record.
-- **Current M1 recipe.** LR 3e-5 (0056); speed stack `--speed compile_reader` (0058).
+- **Current M1 recipe.** `configs/m1_qwen3_k3.json`: LR 3e-5 (0056), speed stack `compile_reader` (0058).
 
 ## Code limits
 - At most 500 lines per file. McCabe complexity at most 5 (ruff `C901`).
@@ -51,7 +51,7 @@ Low loss, valid syntax or high exact match on a small set does not show that the
 - **Tests:** `pytest tests/unit/test_<area>.py`. Pick the narrowest file: the full unit suite loads real Qwen3 weights and has used 7 GB+ of RAM. GPU conformance tests run with `pytest -m slow`.
 - **Lint:** `ruff check src tests tools modal` and `ruff format --check src tests tools modal`.
 - **Modal** (A10G, same code path as local): `python3 modal/run_tool.py -- <tool> [args]`. `<tool>` is any `tools/<tool>.py`, or `pytest`.
-- **M1:** `PYTHONPATH=src python tools/run_m1.py --seed 0 --lr 3e-5 --speed compile_reader`. Run `--help` for the modes: `--resume`, `--eval-only`, `--probe-steps N`, `--lr-sweep`, `--grad-check N`, `--precision-check N`, `--eval-every N`, `--debug-generations`.
+- **Train / evaluate / measure:** `PYTHONPATH=src python tools/train.py configs/m1_qwen3_k3.json --mode <mode> [--set key=value ...]`. Modes: `train`, `resume`, `eval`, `probe`, `sweep`, `precision`. A run is one JSON config (`sightline.config`): reader, tower (`k3`, `k26`), projector (`mlp2`), data, training, eval, probe. Change a value with `--set`, e.g. `--set training.seed=1`; never edit code to change a run.
 - **G1 report:** `PYTHONPATH=src python tools/g1_report.py` writes `reports/g1.md`. It exits 0 only when G1 passes.
 - **Tower extraction:** `tools/extract_k3_vision.py` uses range requests only; never download a full checkpoint. Its `--help` and the manifests in `docs/manifests/` give the pins.
 

@@ -1,0 +1,171 @@
+arch_list: ['sm_75', 'sm_80', 'sm_86', 'sm_90', 'sm_100', 'sm_120']
+device: NVIDIA A10 memory_gb: 23.7
+output_scale: 0.179983
+{
+  "seed": 0,
+  "steps": 2048,
+  "eval_split": "test",
+  "eval_limit": 30,
+  "final_loss": null,
+  "loss_every_100": [],
+  "elapsed_s": 29.05,
+  "peak_rss_mb": 9326.3,
+  "max_gpu_memory_mb": 10342.7,
+  "g1_pass": true,
+  "eval": {
+    "report": {
+      "color": {
+        "correct": 1.0,
+        "chance": 0.2,
+        "controls": {
+          "blank": 0.0,
+          "mismatched": 0.0,
+          "no_tokens": 0.0
+        },
+        "control_intervals": {
+          "blank": [
+            0.0,
+            0.3244156195108769
+          ],
+          "mismatched": [
+            0.0,
+            0.3244156195108769
+          ],
+          "no_tokens": [
+            0.0,
+            0.3244156195108769
+          ]
+        },
+        "control_within_chance": {
+          "blank": true,
+          "mismatched": true,
+          "no_tokens": true
+        },
+        "controls_within_chance": true,
+        "best_control": "blank",
+        "vision_minus_blind": 1.0,
+        "mcnemar": {
+          "b": 0,
+          "c": 8,
+          "p": 0.0078125
+        },
+        "bootstrap": {
+          "mean": 1.0,
+          "lo": 1.0,
+          "hi": 1.0
+        },
+        "untrained": 0.0
+      },
+      "shape": {
+        "correct": 0.9230769276618958,
+        "chance": 0.25,
+        "controls": {
+          "blank": 0.0,
+          "mismatched": 0.0,
+          "no_tokens": 0.0
+        },
+        "control_intervals": {
+          "blank": [
+            0.0,
+            0.22810184305529166
+          ],
+          "mismatched": [
+            0.0,
+            0.22810184305529166
+          ],
+          "no_tokens": [
+            0.0,
+            0.22810184305529166
+          ]
+        },
+        "control_within_chance": {
+          "blank": true,
+          "mismatched": true,
+          "no_tokens": true
+        },
+        "controls_within_chance": true,
+        "best_control": "blank",
+        "vision_minus_blind": 0.9230769276618958,
+        "mcnemar": {
+          "b": 0,
+          "c": 12,
+          "p": 0.00048828125
+        },
+        "bootstrap": {
+          "mean": 0.9230769230769231,
+          "lo": 0.7692307692307693,
+          "hi": 1.0
+        },
+        "untrained": 0.0
+      },
+      "count": {
+        "correct": 0.0,
+        "chance": 0.2,
+        "controls": {
+          "blank": 0.0,
+          "mismatched": 0.0,
+          "no_tokens": 0.0
+        },
+        "control_intervals": {
+          "blank": [
+            0.0,
+            0.2991527535509594
+          ],
+          "mismatched": [
+            0.0,
+            0.2991527535509594
+          ],
+          "no_tokens": [
+            0.0,
+            0.2991527535509594
+          ]
+        },
+        "control_within_chance": {
+          "blank": true,
+          "mismatched": true,
+          "no_tokens": true
+        },
+        "controls_within_chance": true,
+        "best_control": "blank",
+        "vision_minus_blind": 0.0,
+        "mcnemar": {
+          "b": 0,
+          "c": 0,
+          "p": 1.0
+        },
+        "bootstrap": {
+          "mean": 0.0,
+          "lo": 0.0,
+          "hi": 0.0
+        },
+        "untrained": 0.0
+      }
+    },
+    "g1_pass": true,
+    "answer_breakdown": {
+      "color": {
+        "blue": 1.0,
+        "cyan": 1.0,
+        "green": 1.0,
+        "orange": 1.0,
+        "yellow": 1.0
+      },
+      "shape": {
+        "circle": 1.0,
+        "diamond": 0.5,
+        "square": 1.0,
+        "triangle": 1.0
+      },
+      "count": {
+        "1": 0.0,
+        "2": 0.0,
+        "3": 0.0,
+        "4": 0.0,
+        "5": 0.0
+      }
+    }
+  }
+}
+
+{"exit_code": 0}
+done 0

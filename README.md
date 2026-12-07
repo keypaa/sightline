@@ -13,7 +13,8 @@ Sightline retrofits vision onto a text-only LLM. A frozen vision tower feeds a s
 ## Layout
 ```
 src/sightline/     the package (vendored Kimi towers in vision_k3/ and vision_k25/)
-tools/             command-line entry points (run_m1, g1_report, build_m2a, ...)
+configs/           one JSON per run (reader, tower, projector, data, training)
+tools/             command-line entry points (train, g1_report, build_m2a, ...)
 modal/run_tool.py  runs any tool or pytest on a Modal A10G
 tests/             unit/ and conformance/
 DECISIONS/  docs/  reports/  experiments/ (run records)

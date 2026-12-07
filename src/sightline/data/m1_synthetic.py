@@ -76,33 +76,20 @@ class M1Dataset:
     seed: int
 
 
+# Object centres as fractions of the canvas, (x_num, x_den, y_num, y_den), by count.
+LAYOUTS = {
+    1: [(1, 2, 1, 2)],
+    2: [(1, 3, 1, 2), (2, 3, 1, 2)],
+    3: [(1, 3, 1, 2), (1, 2, 1, 2), (2, 3, 1, 2)],
+    4: [(1, 3, 1, 3), (2, 3, 1, 3), (1, 3, 2, 3), (2, 3, 2, 3)],
+    5: [(1, 3, 1, 3), (2, 3, 1, 3), (1, 3, 2, 3), (2, 3, 2, 3), (1, 2, 1, 2)],
+}
+
+
 def _positions(count: int, size: int) -> list[tuple[int, int]]:
-    if count == 1:
-        return [(size // 2, size // 2)]
-    if count == 2:
-        return [(size // 3, size // 2), (2 * size // 3, size // 2)]
-    if count == 3:
-        return [
-            (size // 3, size // 2),
-            (size // 2, size // 2),
-            (2 * size // 3, size // 2),
-        ]
-    if count == 4:
-        return [
-            (size // 3, size // 3),
-            (2 * size // 3, size // 3),
-            (size // 3, 2 * size // 3),
-            (2 * size // 3, 2 * size // 3),
-        ]
-    if count == 5:
-        return [
-            (size // 3, size // 3),
-            (2 * size // 3, size // 3),
-            (size // 3, 2 * size // 3),
-            (2 * size // 3, 2 * size // 3),
-            (size // 2, size // 2),
-        ]
-    raise ValueError(count)
+    if count not in LAYOUTS:
+        raise ValueError(count)
+    return [(xn * size // xd, yn * size // yd) for xn, xd, yn, yd in LAYOUTS[count]]
 
 
 def _draw_shape(draw, shape: str, cx: int, cy: int, radius: int, color) -> None:
@@ -195,85 +182,87 @@ def _make_example(
     )
 
 
-def generate_m1_dataset(seed: int = 0, size: int = DEFAULT_SIZE) -> M1Dataset:
-    rng = np.random.default_rng(seed)
-    examples: list[M1Example] = []
-    index = 0
+N_PER_COMPOSITION = 16
+SPLIT_TEMPLATES = (("train", 0), ("val", 1), ("test", 2))
+# Added to train and val to rebalance the answers after holding out one composition.
+REBALANCE = {"color": ("red", "circle"), "shape": ("blue", "triangle")}
+COUNTS = {"train": ((1, 2, 3, 4), 128), "val": ((1, 2, 3, 4), 128), "test": ((1, 2, 3, 4, 5), 100)}
 
-    def add(task, question, answer, template_id, split, image, properties):
-        nonlocal index
-        examples.append(
-            _make_example(
-                index, task, question, answer, template_id, split, image, seed, properties
-            )
-        )
-        index += 1
+
+def _scene_specs(task: str) -> list[tuple[str, int, str, str]]:
+    """(split, template, colour, shape) for every single-object scene of a task, in order."""
 
     compositions = [(color, shape) for color in COLORS for shape in SHAPES]
-    train_comps = [pair for pair in compositions if pair != HELD_OUT]
-    n_per_comp = 16
+    per_split = {
+        "train": [pair for pair in compositions if pair != HELD_OUT],
+        "val": [pair for pair in compositions if pair != HELD_OUT],
+        "test": compositions,
+    }
+    main = [
+        (split, template_id, color, shape)
+        for split, template_id in SPLIT_TEMPLATES
+        for color, shape in per_split[split]
+        for _ in range(N_PER_COMPOSITION)
+    ]
+    extra = [
+        (split, template_id, *REBALANCE[task])
+        for split, template_id in SPLIT_TEMPLATES[:2]
+        for _ in range(N_PER_COMPOSITION)
+    ]
+    return main + extra
 
+
+def _count_specs() -> list[tuple[str, int, int]]:
+    return [
+        (split, template_id, count)
+        for split, template_id in SPLIT_TEMPLATES
+        for count in COUNTS[split][0]
+        for _ in range(COUNTS[split][1])
+    ]
+
+
+def generate_m1_dataset(seed: int = 0, size: int = DEFAULT_SIZE) -> M1Dataset:
+    """Colour and shape scenes, then counting scenes, rendered in one seeded stream."""
+
+    rng = np.random.default_rng(seed)
+    examples: list[M1Example] = []
     for task in ("color", "shape"):
-        for split, comps, template_id in (
-            ("train", train_comps, 0),
-            ("val", train_comps, 1),
-            ("test", compositions, 2),
-        ):
-            for color, shape in comps:
-                for _ in range(n_per_comp):
-                    image = render_scene(COLORS[color], shape, 1, size, rng, index)
-                    answer = color if task == "color" else shape
-                    add(
-                        task,
-                        QUESTION_TEMPLATES[task][template_id],
-                        answer,
-                        template_id,
-                        split,
-                        image,
-                        {"color": color, "shape": shape, "count": 1},
-                    )
-
-        # Rebalance the train/val answer counts after holding out the composition.
-        extra_color, extra_shape = ("red", "circle") if task == "color" else ("blue", "triangle")
-        for split, template_id in (("train", 0), ("val", 1)):
-            for _ in range(n_per_comp):
-                image = render_scene(COLORS[extra_color], extra_shape, 1, size, rng, index)
-                answer = extra_color if task == "color" else extra_shape
-                add(
+        for split, template_id, color, shape in _scene_specs(task):
+            image = render_scene(COLORS[color], shape, 1, size, rng, len(examples))
+            answer = color if task == "color" else shape
+            properties = {"color": color, "shape": shape, "count": 1}
+            question = QUESTION_TEMPLATES[task][template_id]
+            examples.append(
+                _make_example(
+                    len(examples),
                     task,
-                    QUESTION_TEMPLATES[task][template_id],
+                    question,
                     answer,
                     template_id,
                     split,
                     image,
-                    {"color": extra_color, "shape": extra_shape, "count": 1},
+                    seed,
+                    properties,
                 )
-
-    for split, counts, template_id in (
-        ("train", (1, 2, 3, 4), 0),
-        ("val", (1, 2, 3, 4), 1),
-        ("test", (1, 2, 3, 4, 5), 2),
-    ):
-        n_per_count = 128 if split in ("train", "val") else 100
-        for count in counts:
-            for _ in range(n_per_count):
-                image = render_count(count, size, rng, index)
-                add(
-                    "count",
-                    QUESTION_TEMPLATES["count"][template_id],
-                    str(count),
-                    template_id,
-                    split,
-                    image,
-                    {"count": count},
-                )
-
-    return M1Dataset(
-        [e for e in examples if e.split == "train"],
-        [e for e in examples if e.split == "val"],
-        [e for e in examples if e.split == "test"],
-        seed,
-    )
+            )
+    for split, template_id, count in _count_specs():
+        image = render_count(count, size, rng, len(examples))
+        question = QUESTION_TEMPLATES["count"][template_id]
+        examples.append(
+            _make_example(
+                len(examples),
+                "count",
+                question,
+                str(count),
+                template_id,
+                split,
+                image,
+                seed,
+                {"count": count},
+            )
+        )
+    by_split = {split: [e for e in examples if e.split == split] for split, _ in SPLIT_TEMPLATES}
+    return M1Dataset(by_split["train"], by_split["val"], by_split["test"], seed)
 
 
 def manifest_dict(dataset: M1Dataset, seed: int) -> dict[str, Any]:

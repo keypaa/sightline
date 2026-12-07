@@ -37,36 +37,21 @@ def load_g1_event(
 
     if not path.exists():
         return None
-    events: list[dict[str, Any]] = []
-    with path.open(encoding="utf-8") as handle:
-        for line in handle:
-            line = line.strip()
-            if not line:
-                continue
-            record = json.loads(line)
-            if record.get("event") == "g1":
-                events.append(record)
-    if not events:
-        return None
+    rows = (
+        json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()
+    )
+    candidates = [r for r in rows if r.get("event") == "g1"]
+    for key, wanted in (("eval_split", split), ("parser", parser)):
+        candidates = _match(candidates, key, wanted)
+    return candidates[-1] if candidates else None
 
-    candidates = events
-    if split is not None:
-        matching = [r for r in candidates if r.get("eval_split") == split]
-        if not any("eval_split" in r for r in candidates):
-            pass  # legacy records carry no split; fall through to the last one
-        elif not matching:
-            return None
-        else:
-            candidates = matching
-    if parser is not None:
-        matching = [r for r in candidates if r.get("parser") == parser]
-        if not any("parser" in r for r in candidates):
-            pass  # legacy records carry no parser
-        elif not matching:
-            return None
-        else:
-            candidates = matching
-    return candidates[-1]
+
+def _match(events: list[dict[str, Any]], key: str, wanted: str | None) -> list[dict[str, Any]]:
+    """Keep the events whose ``key`` equals ``wanted``; legacy events without the key all match."""
+
+    if wanted is None or not any(key in r for r in events):
+        return events
+    return [r for r in events if r.get(key) == wanted]
 
 
 def load_seed(
@@ -125,6 +110,27 @@ def summarise(events: dict[int, dict[str, Any] | None], seeds: Sequence[int]) ->
     }
 
 
+def _verdict_row(seed: int, entry: dict[str, Any], sources: dict[int, Path]) -> str:
+    if entry["status"] == "missing":
+        verdict = "missing"
+    else:
+        verdict = "pass" if entry["pass"] else "fail"
+    source = f"`{sources[seed]}`" if sources.get(seed) else "missing"
+    return f"| {seed} | {verdict} | {source} |"
+
+
+def _task_row(seed: int, task: str, row: dict[str, Any]) -> str:
+    controls = row["controls"]
+    untrained = "-" if row["untrained"] is None else f"{row['untrained']:.3f}"
+    return (
+        f"| {seed} | {task} | {row['correct']:.3f} | {row['chance']:.3f} | "
+        f"{controls['blank']:.3f} | {controls['mismatched']:.3f} | "
+        f"{controls['no_tokens']:.3f} | {untrained} | "
+        f"{row['vision_minus_blind']:+.3f} | {row['mcnemar_p']:.2e} | "
+        f"{row['bootstrap_lo']:+.3f} |"
+    )
+
+
 def render_markdown(
     summary: dict[str, Any],
     sources: dict[int, Path],
@@ -153,19 +159,7 @@ def render_markdown(
         "| seed | verdict | source |",
         "| --- | --- | --- |",
     ]
-    for seed in summary["seeds"]:
-        entry = summary["per_seed"][seed]
-        verdict = (
-            entry.get("status")
-            if entry["status"] == "missing"
-            else ("pass" if entry["pass"] else "fail")
-        )
-        source = sources.get(seed)
-        lines.append(
-            f"| {seed} | {verdict} | `{source}` |"
-            if source
-            else f"| {seed} | {verdict} | missing |"
-        )
+    lines += [_verdict_row(seed, summary["per_seed"][seed], sources) for seed in summary["seeds"]]
 
     if summary["missing"]:
         lines += ["", f"Seeds with no G1 event yet: {', '.join(map(str, summary['missing']))}."]
@@ -176,20 +170,11 @@ def render_markdown(
         "untrained | vision - best control | McNemar p | bootstrap 95% |"
     )
     lines += [header, "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
-    for seed in summary["seeds"]:
-        entry = summary["per_seed"][seed]
-        if entry["status"] != "recorded":
-            continue
-        for task, row in entry["tasks"].items():
-            controls = row["controls"]
-            untrained = "-" if row["untrained"] is None else f"{row['untrained']:.3f}"
-            lines.append(
-                f"| {seed} | {task} | {row['correct']:.3f} | {row['chance']:.3f} | "
-                f"{controls['blank']:.3f} | {controls['mismatched']:.3f} | "
-                f"{controls['no_tokens']:.3f} | {untrained} | "
-                f"{row['vision_minus_blind']:+.3f} | {row['mcnemar_p']:.2e} | "
-                f"{row['bootstrap_lo']:+.3f} |"
-            )
+    lines += [
+        _task_row(seed, task, row)
+        for seed in summary["seeds"]
+        for task, row in summary["per_seed"][seed].get("tasks", {}).items()
+    ]
 
     lines += [
         "",

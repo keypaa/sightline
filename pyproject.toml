@@ -55,9 +55,6 @@ max-complexity = 5
 # Complexity debt (DECISIONS/0059). This list may only shrink: fix a file, then delete its line.
 [tool.ruff.lint.per-file-ignores]
 "modal/wp10_overfit.py" = ["C901"]
-"src/sightline/backbone.py" = ["C901"]
-"src/sightline/config.py" = ["C901"]
-"src/sightline/data/m1_synthetic.py" = ["C901"]
 "src/sightline/m2a/decontaminate.py" = ["C901"]
 "src/sightline/m2a/images.py" = ["C901"]
 "src/sightline/m2a/local_transport.py" = ["C901"]
@@ -65,7 +62,6 @@ max-complexity = 5
 "src/sightline/m2a/transport.py" = ["C901"]
 "src/sightline/m2a/verifier_transport.py" = ["C901"]
 "src/sightline/m2a/verify.py" = ["C901"]
-"src/sightline/report_g1.py" = ["C901"]
 "tests/unit/test_m2a_annotate.py" = ["C901"]
 "tests/unit/test_m2a_images.py" = ["C901"]
 "tools/build_m2a.py" = ["C901"]

@@ -14,19 +14,9 @@ from __future__ import annotations
 import torch
 
 
-def splice(
-    input_ids: torch.Tensor,
-    visual_embeds: torch.Tensor,
-    placeholder_id: int,
-    embedding_weight: torch.Tensor,
-) -> torch.Tensor:
-    """Return ``inputs_embeds`` with placeholder positions replaced.
-
-    ``input_ids`` is ``(batch, seq)``; ``visual_embeds`` is
-    ``(batch, n_visual, hidden)`` and must match the per-sample placeholder
-    count; ``embedding_weight`` is the reader's ``(vocab, hidden)`` table.
-    """
-
+def _check_shapes(
+    input_ids: torch.Tensor, visual_embeds: torch.Tensor, embedding_weight: torch.Tensor
+) -> None:
     if input_ids.dim() != 2:
         raise ValueError(f"input_ids must be 2-D, got {tuple(input_ids.shape)}")
     if visual_embeds.dim() != 3:
@@ -41,6 +31,22 @@ def splice(
             f"width mismatch: visual_embeds has {visual_embeds.shape[2]}, "
             f"embedding_weight has {embedding_weight.shape[1]}"
         )
+
+
+def splice(
+    input_ids: torch.Tensor,
+    visual_embeds: torch.Tensor,
+    placeholder_id: int,
+    embedding_weight: torch.Tensor,
+) -> torch.Tensor:
+    """Return ``inputs_embeds`` with placeholder positions replaced.
+
+    ``input_ids`` is ``(batch, seq)``; ``visual_embeds`` is
+    ``(batch, n_visual, hidden)`` and must match the per-sample placeholder
+    count; ``embedding_weight`` is the reader's ``(vocab, hidden)`` table.
+    """
+
+    _check_shapes(input_ids, visual_embeds, embedding_weight)
 
     inputs_embeds = embedding_weight[input_ids]
     n_visual = visual_embeds.shape[1]

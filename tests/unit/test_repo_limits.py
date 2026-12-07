@@ -17,7 +17,6 @@ VENDORED = ("src/sightline/vision_k3/", "src/sightline/vision_k25/")
 LINE_DEBT = {
     "src/sightline/m2a/verify.py": 965,
     "tests/unit/test_m2a_verify.py": 649,
-    "tests/unit/test_train.py": 526,
 }
 
 
