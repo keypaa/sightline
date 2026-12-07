@@ -3,12 +3,12 @@
 The tool's source is uploaded unchanged and its ``main()`` is called, so a Modal
 number and a local number come from one code path.
 
-    python3 modal/run_tool.py -- run_m1 --seed 0 --probe-steps 20 --speed compile_reader
+    python3 modal/run_tool.py -- train configs/m1_qwen3_k3.json --mode probe
     python3 modal/run_tool.py -- bench_matmul --tokens 2208
     python3 modal/run_tool.py -- pytest -m slow tests/conformance
 
 Everything after ``--`` is ``<tool> [args...]``. Local checkpoints under
-artifacts/m1b and the K2.6 tower weights are added to the image only if present.
+artifacts/m1 and artifacts/m1b and the K2.6 tower weights are added to the image only if present.
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ PACKAGES = [
     "pytest==9.1.1",
 ]
 OPTIONAL_ARTIFACTS = [
-    *(f"artifacts/m1b/seed{seed}/projector.pt" for seed in (0, 1, 2)),
+    *(f"artifacts/{run}/seed{seed}/projector.pt" for run in ("m1", "m1b") for seed in (0, 1, 2)),
     "artifacts/k26_vision_7eb5002f.safetensors",
 ]
 
@@ -46,6 +46,7 @@ def _image() -> modal.Image:
         .pip_install(*PACKAGES, extra_index_url="https://download.pytorch.org/whl/cu130")
         .add_local_dir(ROOT / "src", "/root/src")
         .add_local_dir(ROOT / "tests", "/root/tests")
+        .add_local_dir(ROOT / "configs", "/root/configs")
         .add_local_file(ROOT / "pyproject.toml", "/root/pyproject.toml")
         .add_local_file(
             ROOT / "artifacts/k3_vision_f831ab66.safetensors",

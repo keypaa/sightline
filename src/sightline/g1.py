@@ -109,6 +109,13 @@ class Answerer:
             return self._decode(input_ids=prompt_ids, attention_mask=torch.ones_like(prompt_ids))
 
 
+def tasks_of(examples) -> list[str]:
+    """The tasks present, the M1 ones first in their usual order."""
+
+    present = {e.task for e in examples}
+    return [t for t in TASKS if t in present] + sorted(present - set(TASKS))
+
+
 def encode(tower, examples) -> torch.Tensor:
     return torch.cat([tower.encode([e.image]) for e in examples], dim=0)
 
@@ -162,7 +169,7 @@ def run_g1(answerer: Answerer, tower, projectors, examples, *, canvas: int, seed
         "text_prompts": prompts(answerer.reader, examples, 0, device),
     }
     per_task, breakdown = {}, {}
-    for task in TASKS:
+    for task in tasks_of(examples):
         indices = [i for i, e in enumerate(examples) if e.task == task]
         per_task[task] = _task_results(answerer, projectors, inputs, examples, indices, seed)
         breakdown[task] = answer_breakdown(examples, indices, per_task[task]["correct"])

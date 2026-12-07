@@ -18,7 +18,6 @@ LINE_DEBT = {
     "src/sightline/m2a/verify.py": 965,
     "tests/unit/test_m2a_verify.py": 649,
     "tests/unit/test_train.py": 526,
-    "tools/run_m1.py": 1330,
 }
 
 

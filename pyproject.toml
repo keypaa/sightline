@@ -72,4 +72,3 @@ max-complexity = 5
 "tools/m2a_annotator_pilot.py" = ["C901"]
 "tools/m2a_grounding.py" = ["C901"]
 "tools/m2a_review.py" = ["C901"]
-"tools/run_m1.py" = ["C901"]

@@ -124,7 +124,7 @@ def test_run_g1_scores_every_control_for_every_task() -> None:
     ]
     projectors = (Projector(4, HIDDEN), Projector(4, HIDDEN))
     result = g1.run_g1(g1.Answerer(fake_reader()), tower, projectors, examples, canvas=8, seed=0)
-    assert set(result["per_task"]) == set(g1.TASKS)
+    assert list(result["per_task"]) == list(g1.TASKS)
     for task in g1.TASKS:
         assert set(result["per_task"][task]) == set(g1.CONTROLS)
         assert all(len(v) == 2 for v in result["per_task"][task].values())

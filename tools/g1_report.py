@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Render reports/g1.md from the M1b run records.
 
-Reads the ``g1`` event in ``experiments/m1b_train/seed<seed>/metrics.jsonl`` for
+Reads the ``g1`` event in ``experiments/m1/seed<seed>/metrics.jsonl`` for
 each seed and applies the frozen G1 thresholds from ``DECISIONS/0032``. Exit
 code 0 when G1 passes, 1 otherwise (including when a seed is missing).
 """
@@ -16,7 +16,7 @@ from sightline.report_g1 import build_report
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--root", type=Path, default=Path("experiments/m1b_train"))
+    parser.add_argument("--root", type=Path, default=Path("experiments/m1"))
     parser.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2])
     parser.add_argument("--out", type=Path, default=Path("reports/g1.md"))
     parser.add_argument(
