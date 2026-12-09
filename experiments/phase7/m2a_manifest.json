@@ -1,0 +1,29 @@
+{
+  "n_conversations": 19962,
+  "n_unparsed": 0,
+  "input_sha256": "6afae69310128bd174b0d9ace47873e53bad98981947d105ba68d995c2c14a16",
+  "licences": {
+    "Attribution License": 4920,
+    "Attribution-NonCommercial License": 4039,
+    "Attribution-NonCommercial-ShareAlike License": 8263,
+    "Attribution-ShareAlike License": 2628,
+    "No known copyright restrictions": 112
+  },
+  "sources": {
+    "unknown": 19962
+  },
+  "source_count": 1,
+  "annotators": {
+    "Qwen/Qwen3.6-27B-FP8": 19962
+  },
+  "order_seed": 0,
+  "n_cross_split_hash_collisions": 0,
+  "tokens_per_conversation": 3179,
+  "tokens_projected": 63459198,
+  "excluded_contaminated": 76,
+  "splits": {
+    "train": 15908,
+    "val": 1988,
+    "test": 1990
+  }
+}
