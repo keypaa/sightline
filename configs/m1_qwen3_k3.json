@@ -13,7 +13,8 @@
     "chat_template_sha256": {
       "tokenizer_sha256": "d5d09f07b48c3086c508b30d1c9114bd1189145b74e982a265350c923acd8101",
       "rendered_sha256": "1d91a8fec65d03716b986d047a50d68711028dd97f742f687ef69bee7379c454"
-    }
+    },
+    "answer_instruction": ""
   },
   "tower": {
     "name": "k3",

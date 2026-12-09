@@ -45,6 +45,9 @@ class ReaderConfig:
     chat_template_kwargs: dict[str, Any] = field(default_factory=lambda: {"enable_thinking": False})
     # Recorded with every run; pinned by the golden-prompt test.
     chat_template_sha256: dict[str, str] = field(default_factory=dict)
+    # Appended to every question, in training, evaluation and the shipped model
+    # (DECISIONS/0068). Empty: the prompt is the question alone.
+    answer_instruction: str = ""
 
     def __post_init__(self) -> None:
         _dtype("reader.dtype", self.dtype)

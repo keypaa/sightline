@@ -1,0 +1,29 @@
+arch_list: ['sm_75', 'sm_80', 'sm_86', 'sm_90', 'sm_100', 'sm_120']
+device: NVIDIA A10 memory_gb: 23.7
+output_scale: 0.179983
+{
+  "steps": 2,
+  "warmup": 2,
+  "step_s": 6.329,
+  "median_step_s": 6.3269,
+  "max_step_s": 6.331,
+  "loss_first": 6.989147573709488,
+  "loss_last": 5.581007689237595,
+  "peak_gpu_memory_mb": 12657.0,
+  "peak_rss_mb": 9097.2,
+  "elapsed_s": 25.72,
+  "seed": 0,
+  "micro_batch": 8,
+  "trim_logits": true,
+  "identity": {
+    "losses": [
+      8.907028943300247,
+      8.880309283733368,
+      6.989147573709488,
+      5.581007689237595
+    ],
+    "projector_sha256": "0f316f5f8c7ec15d4e45f776f355b95ef2566b825b9a07f3f5cb3e1215626d1f"
+  }
+}
+
+{"exit_code": 0}

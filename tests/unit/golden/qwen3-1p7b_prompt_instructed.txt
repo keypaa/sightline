@@ -1,0 +1,8 @@
+<|im_start|>user
+<|image_pad|><|image_pad|>Count the shapes.
+Answer with one word or number.<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+

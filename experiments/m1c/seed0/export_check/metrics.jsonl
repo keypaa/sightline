@@ -1,0 +1,1 @@
+{"accuracy": {"color": 0.984375, "count": 0.582, "shape": 0.982421875}, "differing_items": {"color": [], "count": [], "shape": []}, "event": "export_check", "export": "exports/sightline-m1c-qwen3-1.7b-k3", "identical": true, "same_length": true}

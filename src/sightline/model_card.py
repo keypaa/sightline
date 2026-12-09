@@ -36,6 +36,16 @@ def _selection_line(selection: dict | None) -> str:
     )
 
 
+def _instruction_line(reader: dict) -> str:
+    instruction = reader.get("answer_instruction", "")
+    if not instruction:
+        return "The prompt is the question as given."
+    return (
+        f"Every prompt gets the trained answer instruction {instruction!r} appended "
+        "(DECISIONS/0068), so answers are one word or number."
+    )
+
+
 def model_card(manifest: dict) -> str:
     cfg, g1, source = manifest["config"], manifest["g1"], manifest["source"]
     reader, tower = cfg["reader"], cfg["tower"]
@@ -54,6 +64,8 @@ from sightline.vlm import SightlineVLM
 model = SightlineVLM.from_pretrained("path/to/this/directory", device="cuda")
 print(model.generate(Image.open("scene.png"), "What color is the shape?"))
 ```
+
+{_instruction_line(reader)}
 
 ## Components
 - **Reader (frozen):** `{reader["model_id"]}` at `{reader["revision"]}`, {reader["dtype"]};

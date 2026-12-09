@@ -62,10 +62,15 @@ class Reader:
             **self.cfg.chat_template_kwargs,
         )
 
-    def prompt_ids(self, question: str, n_visual: int, device) -> torch.Tensor:
-        """``(1, seq)`` prompt ids with ``n_visual`` placeholders before the question."""
+    def user_content(self, question: str, n_visual: int) -> str:
+        """The user turn: ``n_visual`` placeholders, the question, the answer instruction."""
 
-        text = self.render(self.cfg.image_token * n_visual + question)
+        return self.cfg.image_token * n_visual + question + self.cfg.answer_instruction
+
+    def prompt_ids(self, question: str, n_visual: int, device) -> torch.Tensor:
+        """``(1, seq)`` prompt ids for the user turn, ready for the answer."""
+
+        text = self.render(self.user_content(question, n_visual))
         return self.tok(text, return_tensors="pt")["input_ids"].to(device)
 
     def answer_ids(self, answer: str, device) -> torch.Tensor:
