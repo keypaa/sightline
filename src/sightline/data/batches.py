@@ -9,7 +9,7 @@ import torch.nn.functional as F
 
 from sightline.data.m1_synthetic import generate_m1_dataset
 from sightline.data.synthetic import generate_dataset
-from sightline.objective import IGNORE_INDEX
+from sightline.objective import IGNORE_INDEX, supervised_span
 from sightline.reader import Reader
 from sightline.train import Batch
 
@@ -83,7 +83,7 @@ def merge(part: list[Batch], pad_id: int) -> Batch:
         torch.cat([b.features for b in part], dim=0),
         labels,
         attention_mask=mask,
-        n_supervised=int((labels != IGNORE_INDEX).sum(dim=1).max()) if len(labels) else 0,
+        n_supervised=supervised_span(labels) if len(labels) else 0,
     )
 
 

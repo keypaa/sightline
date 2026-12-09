@@ -10,7 +10,8 @@ number and a local number come from one code path.
 Everything after ``--`` is ``<tool> [args...]``. With ``--fetch`` before ``--``, the
 files the run wrote under experiments/ are copied back into the local tree; a
 local file that already exists is never overwritten. Local checkpoints under
-artifacts/m1 and artifacts/m1b and the K2.6 tower weights are added to the image only if present.
+artifacts/m1 and artifacts/m1b, the K2.6 tower weights and the M2a smoke split are added to
+the image only if present.
 """
 
 from __future__ import annotations
@@ -39,6 +40,9 @@ OPTIONAL_ARTIFACTS = [
     "artifacts/k26_vision_7eb5002f.safetensors",
 ]
 
+# The Phase 7 smoke split (tools/m2a_smoke_split.py): 32 conversations and their images.
+OPTIONAL_DIRS = ["artifacts/m2a_smoke"]
+
 app = modal.App("sightline-tool")
 
 
@@ -58,6 +62,9 @@ def _image() -> modal.Image:
     for relative in OPTIONAL_ARTIFACTS:
         if (ROOT / relative).exists():
             image = image.add_local_file(ROOT / relative, f"/root/{relative}")
+    for relative in OPTIONAL_DIRS:
+        if (ROOT / relative).is_dir():
+            image = image.add_local_dir(ROOT / relative, f"/root/{relative}")
     return image
 
 

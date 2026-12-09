@@ -30,7 +30,12 @@
   },
   "data": {
     "name": "g0_synthetic",
-    "seed": 0
+    "seed": 0,
+    "root": null,
+    "images_dir": "artifacts/m2a_images",
+    "features_dir": "artifacts/features",
+    "split": "train",
+    "limit": null
   },
   "training": {
     "seed": 0,

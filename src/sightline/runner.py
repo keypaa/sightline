@@ -22,6 +22,7 @@ import torch
 from sightline import g1
 from sightline.config import Config
 from sightline.data.batches import build_batches, load_dataset
+from sightline.data.conversations import conversation_session
 from sightline.freezing import assert_frozen, freeze, parameter_hashes
 from sightline.measure import identity_fingerprint, precision_check, profile_one_step
 from sightline.progress import ProgressPrinter
@@ -70,6 +71,19 @@ def loss_summary(trainer: Trainer, window: int = SUMMARY_WINDOW) -> dict:
     }
 
 
+def training_data(cfg: Config, reader: Reader, tower: VisionTower, device: str):
+    """The dataset and its training batches: conversations from disk, or a benchmark."""
+
+    if cfg.data.name == "m2a_coco":
+        return conversation_session(cfg, reader, tower, device)
+    dataset = load_dataset(cfg.data.name, cfg.data.seed)
+    features = g1.encode(tower, dataset.train)
+    batches = build_batches(reader, dataset.train, features, device, cfg.training.micro_batch)
+    # The benchmark split is fixed; the order it is presented in varies per seed.
+    random.Random(cfg.training.seed).shuffle(batches)
+    return dataset, batches
+
+
 @dataclass
 class Session:
     cfg: Config
@@ -88,11 +102,7 @@ class Session:
         frozen = parameter_hashes(reader.model)
         apply_speed(reader.model, set(cfg.training.speed))
         tower = load_tower(cfg.tower, device)
-        dataset = load_dataset(cfg.data.name, cfg.data.seed)
-        features = g1.encode(tower, dataset.train)
-        batches = build_batches(reader, dataset.train, features, device, cfg.training.micro_batch)
-        # The benchmark split is fixed; the order it is presented in varies per seed.
-        random.Random(cfg.training.seed).shuffle(batches)
+        dataset, batches = training_data(cfg, reader, tower, device)
         return cls(cfg, reader, tower, dataset, batches, frozen, device)
 
     @property
@@ -349,6 +359,12 @@ def after_training(s: Session, trainer: Trainer, record: RunRecord) -> dict | No
 
 def _after_training(s: Session, trainer: Trainer, record: RunRecord) -> dict | None:
     e = s.cfg.eval
+    if not (e.after_train or e.debug_generations):
+        # Loss only: M2a has no evaluation split until Phase 8.
+        summary = loss_summary(trainer)
+        s.finish(record, {"event": "m1b_train", **summary})
+        print(json.dumps(summary, indent=2))
+        return summary
     split = g1.sample_subset(list(getattr(s.dataset, e.split)), e.limit)
     answerer = g1.Answerer(s.reader)
     if e.debug_generations:
@@ -357,11 +373,6 @@ def _after_training(s: Session, trainer: Trainer, record: RunRecord) -> dict | N
         ):
             print(line)
         return None
-    if not e.after_train:
-        summary = loss_summary(trainer)
-        s.finish(record, {"event": "m1b_train", **summary})
-        print(json.dumps(summary, indent=2))
-        return summary
     return run_g1(s, trainer, record, answerer, split)
 
 

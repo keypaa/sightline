@@ -21,7 +21,7 @@ import numpy as np
 import torch
 
 from sightline.backbone import splice
-from sightline.objective import IGNORE_INDEX, answer_only_loss
+from sightline.objective import answer_only_loss, supervised_span
 from sightline.scheduler import warmup_cosine_lr
 
 # Marks checkpoints written after the squared-LR fix (DECISIONS/0055).
@@ -193,8 +193,9 @@ class Trainer:
 
         Only the answer tokens carry a label, so projecting the vocabulary at
         every position costs a [batch, seq, vocab] tensor for nothing. With
-        ``logits_to_keep`` the reader computes the last k+1 positions, which is
-        where the k supervised targets are predicted from.
+        ``logits_to_keep`` the reader computes the last k+1 positions, where k is
+        the span from the first supervised token to the end of the row
+        (``supervised_span``): every supervised target is predicted from there.
 
         ``n_supervised`` is passed in from the batch, which was built on the
         host, so the common path never reads a device tensor and never syncs.
@@ -205,7 +206,7 @@ class Trainer:
         keep = 0
         if self.trim_logits:
             if n_supervised is None:
-                n_supervised = int((labels != IGNORE_INDEX).sum(dim=1).max())
+                n_supervised = supervised_span(labels)
             if n_supervised:
                 keep = min(n_supervised + 1, labels.shape[1])
         return self.model(

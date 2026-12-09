@@ -1,0 +1,83 @@
+{
+  "run_name": "m2a",
+  "reader": {
+    "model_id": "Qwen/Qwen3-4B",
+    "revision": "1cfa9a7208912126459214e8b04321603b3df60c",
+    "local_dir": "artifacts/models/Qwen3-4B",
+    "dtype": "bfloat16",
+    "attn_backend": "sdpa",
+    "image_token": "<|image_pad|>",
+    "chat_template_kwargs": {
+      "enable_thinking": false
+    },
+    "chat_template_sha256": {
+      "tokenizer_sha256": "d5d09f07b48c3086c508b30d1c9114bd1189145b74e982a265350c923acd8101",
+      "rendered_sha256": "1d91a8fec65d03716b986d047a50d68711028dd97f742f687ef69bee7379c454"
+    },
+    "answer_instruction": ""
+  },
+  "tower": {
+    "name": "k26",
+    "revision": "7eb5002f6aadc958aed6a9177b7ed26bb94011bb",
+    "weights": "artifacts/k26_vision_7eb5002f.safetensors",
+    "dtype": "bfloat16",
+    "attn_backend": "eager",
+    "canvas": 448,
+    "hub_repo": null,
+    "hub_revision": null,
+    "sha256": null
+  },
+  "projector": {
+    "name": "mlp2",
+    "hidden_width": null,
+    "calibrate_output_scale": true
+  },
+  "data": {
+    "name": "m2a_coco",
+    "seed": 0,
+    "root": "experiments/m2a_iter20k",
+    "images_dir": "artifacts/m2a_images",
+    "features_dir": "artifacts/features",
+    "split": "train",
+    "limit": null
+  },
+  "training": {
+    "seed": 0,
+    "lr": 3e-05,
+    "micro_batch": 8,
+    "global_batch": 32,
+    "warmup_steps": 50,
+    "weight_decay": 0.1,
+    "betas": [
+      0.9,
+      0.95
+    ],
+    "grad_clip": 1.0,
+    "max_steps": 500,
+    "autocast": "bfloat16",
+    "speed": [],
+    "trim_logits": true,
+    "track_grad_norm": false,
+    "progress_every": 10,
+    "log_every": 0,
+    "save_every": 200,
+    "sweep_lrs": []
+  },
+  "eval": {
+    "split": "test",
+    "limit": null,
+    "every": 0,
+    "debug_generations": 0,
+    "after_train": false,
+    "select_split": null,
+    "select_size": 240,
+    "patience": 5
+  },
+  "probe": {
+    "steps": 20,
+    "warmup": 2,
+    "profile": false,
+    "precision_repeats": 3,
+    "precision_stack": []
+  }
+}

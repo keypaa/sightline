@@ -1,0 +1,12 @@
+<|im_start|>user
+<|image_pad|><|image_pad|>What color is the refrigerator?<|im_end|>
+<|im_start|>assistant
+White.<|im_end|>
+<|im_start|>user
+How many bananas are on top of the fridge?<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+Seven.<|im_end|>

@@ -203,3 +203,12 @@ def test_eval_mode_uses_the_selected_projector(tmp_path, monkeypatch) -> None:
 def test_resume_refuses_a_selecting_run(tmp_path, monkeypatch) -> None:
     with pytest.raises(SystemExit, match="select_split"):
         runner.MODES["resume"](selecting(tmp_path, monkeypatch))
+
+
+def test_m2a_coco_takes_the_conversation_path(monkeypatch) -> None:
+    """DECISIONS/0071: conversations come from disk, not from a benchmark generator."""
+
+    cfg = load_config(None, ["data.name=m2a_coco", "data.root=corpus"])
+    monkeypatch.setattr(runner, "conversation_session", lambda *a: ("convs", "lazy"))
+    monkeypatch.setattr(runner, "load_dataset", lambda *a: pytest.fail("benchmark path taken"))
+    assert runner.training_data(cfg, None, None, "cpu") == ("convs", "lazy")

@@ -49,7 +49,9 @@ def test_batches_are_identical_to_the_previous_builder() -> None:
             assert batch.input_ids[row : row + 1].equal(ids)
             assert batch.labels[row : row + 1].equal(labels)
         assert batch.features.equal(features[2 * b : 2 * b + 2])
-        assert batch.n_supervised == int((batch.labels != -100).sum(dim=1).max())
+        assert batch.n_supervised == int(
+            (batch.labels != -100).sum(dim=1).max()
+        )  # M1: answer ends the row
 
 
 def test_unknown_dataset_is_rejected() -> None:
@@ -89,3 +91,15 @@ def test_g0_dataset_is_32_balanced_colour_scenes_evaluated_on_themselves() -> No
     assert {e.task for e in dataset.train} == {"color"}
     assert set(Counter(e.answer for e in dataset.train).values()) == {4}
     assert all(e.question == "What color is the shape?" for e in dataset.train)
+
+
+def test_merge_counts_the_span_from_the_first_supervised_token() -> None:
+    """A multi-turn row supervises mid-row turns too; trimming must keep them."""
+
+    row = Batch(
+        torch.tensor([[1, 2, 3, 4, 5, 6]]),
+        torch.zeros(1, 1, 4),
+        torch.tensor([[-100, 2, -100, -100, 5, 6]]),
+    )
+    merged = merge([row, _single([1, 2, 3, 4, 7, 8], 1)], pad_id=0)
+    assert merged.n_supervised == 5

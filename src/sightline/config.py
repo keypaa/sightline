@@ -93,6 +93,13 @@ class DataConfig:
     name: str = "m1_synthetic"
     # The benchmark split is fixed; the training seed only orders it.
     seed: int = 0
+    # m2a_coco only (DECISIONS/0071): the manifest's split files, the image cache,
+    # the tower-feature cache, the split to train on, and an optional first-N limit.
+    root: str | None = None
+    images_dir: str = "artifacts/m2a_images"
+    features_dir: str = "artifacts/features"
+    split: str = "train"
+    limit: int | None = None
 
 
 @dataclass(frozen=True)

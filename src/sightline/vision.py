@@ -28,6 +28,31 @@ from sightline.io import file_sha256
 
 ALLOWED_ATTENTION = ("eager", "flash_attention_2")
 
+PAD_COLOUR = (128, 128, 128)
+"""Letterbox padding: the towers' normalisation mean (0.5), so padding is near zero (0071)."""
+
+
+def letterbox(image: Image.Image, canvas: int) -> Image.Image:
+    """Fit ``image`` inside a ``canvas`` square, keeping its aspect ratio (DECISIONS/0071).
+
+    A canvas-sized image is returned as it is, so M1, G0 and the G1 blank control see
+    exactly what they saw before. Anything else is resized (bicubic) so its long side is
+    ``canvas``, then centred on a ``PAD_COLOUR`` square. The token count is then the
+    canvas's, whatever the photo's shape.
+    """
+
+    if image.size == (canvas, canvas):
+        return image
+    width, height = image.size
+    scale = canvas / max(width, height)
+    inner = (max(1, round(width * scale)), max(1, round(height * scale)))
+    out = Image.new("RGB", (canvas, canvas), PAD_COLOUR)
+    out.paste(
+        image.convert("RGB").resize(inner, Image.Resampling.BICUBIC),
+        ((canvas - inner[0]) // 2, (canvas - inner[1]) // 2),
+    )
+    return out
+
 
 @dataclass(frozen=True)
 class TowerCode:
@@ -56,7 +81,10 @@ TOWERS = {"k3": _k3, "k26": _k26}
 
 
 class VisionTower:
-    def __init__(self, model: torch.nn.Module, processor, vt_config, *, device, dtype) -> None:
+    def __init__(
+        self, model: torch.nn.Module, processor, vt_config, *, device, dtype, canvas: int = 448
+    ) -> None:
+        self.canvas = canvas
         self.device = torch.device(device)
         self.dtype = dtype
         self.model = model.to(device=self.device, dtype=dtype).eval()
@@ -78,7 +106,10 @@ class VisionTower:
         return self.n_visual_tokens(self.preprocess([image])[1])
 
     def preprocess(self, images: Sequence[Image.Image]) -> tuple[torch.Tensor, torch.Tensor]:
-        medias = [{"type": "image", "image": image.convert("RGB")} for image in images]
+        medias = [
+            {"type": "image", "image": letterbox(image, self.canvas).convert("RGB")}
+            for image in images
+        ]
         batch = self.processor.preprocess(medias, return_tensors="pt")
         pixel_values = batch["pixel_values"].to(device=self.device, dtype=self.dtype)
         return pixel_values, batch["grid_thws"].to(device=self.device)
@@ -131,4 +162,11 @@ def load_tower(cfg: TowerConfig, device="cpu") -> VisionTower:
         raise RuntimeError(f"tower weights: {len(missing)} missing, {len(unexpected)} unexpected")
     preprocessor = json.loads((code_dir / "preprocessor_config.json").read_text())
     processor = code.processor_class.from_dict(preprocessor)
-    return VisionTower(model, processor, vt_config, device=device, dtype=getattr(torch, cfg.dtype))
+    return VisionTower(
+        model,
+        processor,
+        vt_config,
+        device=device,
+        dtype=getattr(torch, cfg.dtype),
+        canvas=cfg.canvas,
+    )

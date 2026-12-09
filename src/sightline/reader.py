@@ -14,6 +14,7 @@ from typing import Any
 import torch
 
 from sightline.config import ReaderConfig
+from sightline.objective import IGNORE_INDEX
 
 
 def _source(cfg: ReaderConfig) -> tuple[str, dict[str, Any]]:
@@ -79,8 +80,80 @@ class Reader:
         ids = self.tok(answer + self.tok.eos_token, add_special_tokens=False, return_tensors="pt")
         return ids["input_ids"].to(device)
 
+    def conversation_text(self, messages: list[dict[str, str]], n_visual: int) -> str:
+        """The whole conversation through the reader's own template (DECISIONS/0071).
+
+        The placeholders open the first user turn. The template's trailing newline is
+        dropped, so the row ends on the last end token, as an M1 row does.
+        """
+
+        _check_turns(messages)
+        first = dict(messages[0], content=self.cfg.image_token * n_visual + messages[0]["content"])
+        text = self.tok.apply_chat_template(
+            [first, *messages[1:]], tokenize=False, **self.cfg.chat_template_kwargs
+        )
+        return text.removesuffix("\n")
+
+    def conversation_ids(
+        self, messages: list[dict[str, str]], n_visual: int, device
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """``(1, seq)`` ids and labels for one conversation: one row, every turn.
+
+        Labels are each assistant turn's content and its end token; everything else
+        is ``IGNORE_INDEX``. Each piece is tokenized on its own, as a prompt and its
+        answer are in M1, so a turn's tokens are the ones generation would produce.
+        """
+
+        ids, labels = [], []
+        for piece, supervised in _pieces(
+            self.conversation_text(messages, n_visual), messages, self.tok.eos_token
+        ):
+            piece_ids = self.tok(piece, add_special_tokens=False)["input_ids"]
+            ids += piece_ids
+            labels += piece_ids if supervised else [IGNORE_INDEX] * len(piece_ids)
+        return _row(ids, device), _row(labels, device)
+
     def decode(self, ids: torch.Tensor) -> str:
         return self.tok.decode(ids, skip_special_tokens=True)
+
+
+ASSISTANT_HEADER = "<|im_start|>assistant\n"
+EMPTY_THINK = "<think>\n\n</think>\n\n"
+
+
+def _row(values: list[int], device) -> torch.Tensor:
+    return torch.tensor([values], dtype=torch.long, device=device)
+
+
+def _check_turns(messages: list[dict[str, str]]) -> None:
+    roles = [m["role"] for m in messages]
+    expected = ["user", "assistant"] * (len(roles) // 2)
+    if not roles or roles != expected:
+        raise ValueError(
+            f"a conversation alternates user/assistant and ends on the assistant: {roles}"
+        )
+
+
+def _pieces(text: str, messages: list[dict[str, str]], eos: str) -> list[tuple[str, bool]]:
+    """Split the rendered text into (piece, supervised) runs, one target per assistant turn.
+
+    Each target is anchored after its assistant header (and the empty think block the
+    template puts on the last turn), so a question that ends like an answer cannot match.
+    """
+
+    pieces, cursor = [], 0
+    for message in messages[1::2]:
+        start = text.index(ASSISTANT_HEADER, cursor) + len(ASSISTANT_HEADER)
+        if text.startswith(EMPTY_THINK, start):
+            start += len(EMPTY_THINK)
+        target = message["content"] + eos
+        if not text.startswith(target, start):
+            raise ValueError(f"assistant turn not found where the template put it: {target!r}")
+        pieces += [(text[cursor:start], False), (target, True)]
+        cursor = start + len(target)
+    if cursor != len(text):
+        raise ValueError("text after the last assistant turn")
+    return pieces
 
 
 def load_reader(cfg: ReaderConfig, device) -> Reader:

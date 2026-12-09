@@ -6,6 +6,7 @@ from statistics import median
 import pytest
 import torch
 
+from sightline.objective import supervised_span
 from sightline.projector import Projector
 from sightline.train import Batch, Trainer
 from tests.unit.tiny_trainer import (
@@ -393,3 +394,51 @@ def test_loss_and_grad_matches_the_first_train_step_and_changes_nothing() -> Non
         torch.nn.utils.clip_grad_norm_ = original
     assert loss == trainer.losses[0]
     assert torch.equal(grad, captured["grad"])
+
+
+def test_trimming_keeps_supervision_in_the_middle_of_a_row() -> None:
+    """Multi-turn rows (DECISIONS/0071) supervise turns that are not at the end."""
+
+    model = tiny_model()
+    generator = torch.Generator().manual_seed(21)
+    input_ids = torch.randint(0, VOCAB, (4, 10), generator=generator)
+    input_ids[input_ids == PLACEHOLDER] = 0
+    input_ids[:, 1] = PLACEHOLDER
+    labels = torch.full_like(input_ids, -100)
+    labels[:, 3:5] = input_ids[:, 3:5]  # first turn, mid-row
+    labels[:, 8:] = input_ids[:, 8:]  # last turn, at the end
+    batch = Batch(input_ids, torch.randn(4, 1, HIDDEN, generator=generator), labels)
+
+    def run(trim: bool, n_supervised: int | None) -> Trainer:
+        torch.manual_seed(5)
+        trainer = Trainer(
+            model,
+            Projector(input_width=HIDDEN, reader_width=HIDDEN),
+            [Batch(input_ids, batch.features, labels, n_supervised=n_supervised)],
+            micro_batches_per_step=1,
+            base_lr=1e-3,
+            warmup_steps=0,
+            max_steps=2,
+            weight_decay=0.0,
+            betas=(0.9, 0.95),
+            grad_clip=1.0,
+            placeholder_id=PLACEHOLDER,
+            cycle=True,
+            trim_logits=trim,
+        )
+        trainer.train(max_steps=2)
+        return trainer
+
+    full = run(False, None)
+    for n_supervised in (None, supervised_span(labels)):
+        trimmed = run(True, n_supervised)
+        assert trimmed.losses == pytest.approx(full.losses, abs=1e-5)
+
+
+def test_supervised_span_runs_from_the_first_label_to_the_end() -> None:
+    labels = torch.full((2, 10), -100)
+    labels[0, 3:5] = 1
+    labels[0, 8:] = 1
+    labels[1, 9:] = 1
+    assert supervised_span(labels) == 7
+    assert supervised_span(torch.full((1, 4), -100)) == 0

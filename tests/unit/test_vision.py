@@ -6,7 +6,7 @@ import pytest
 from PIL import Image
 
 from sightline.config import TowerConfig
-from sightline.vision import TOWERS, load_tower
+from sightline.vision import PAD_COLOUR, TOWERS, letterbox, load_tower
 
 ROOT = Path(__file__).resolve().parents[2]
 WEIGHTS = {
@@ -37,3 +37,35 @@ def test_width_and_token_count_are_read_from_the_tower(name: str, width: int) ->
     assert tower.width == width
     assert tower.tokens_for(Image.new("RGB", (448, 448))) == 256
     assert not tower.model.training
+
+
+# Letterbox (DECISIONS/0071): real images reach the tower on the fixed canvas.
+
+
+def test_letterbox_leaves_a_canvas_sized_image_untouched() -> None:
+    image = Image.new("RGB", (448, 448), (10, 20, 30))
+    assert letterbox(image, 448) is image
+
+
+@pytest.mark.parametrize("size", [(640, 480), (480, 640), (100, 300), (1000, 1000)])
+def test_letterbox_fits_the_long_side_and_pads_the_rest(size: tuple[int, int]) -> None:
+    out = letterbox(Image.new("RGB", size, (255, 0, 0)), 448)
+    assert out.size == (448, 448)
+    w, h = size
+    scale = 448 / max(w, h)
+    inner_w, inner_h = round(w * scale), round(h * scale)
+    left, top = (448 - inner_w) // 2, (448 - inner_h) // 2
+    assert out.getpixel((left + inner_w // 2, top + inner_h // 2)) == (255, 0, 0)
+    if inner_w < 448:
+        assert out.getpixel((0, 224)) == PAD_COLOUR
+    if inner_h < 448:
+        assert out.getpixel((224, 0)) == PAD_COLOUR
+
+
+@pytest.mark.parametrize("name", ["k3", "k26"])
+def test_letterboxed_photos_give_the_canvas_token_count(name: str) -> None:
+    if not WEIGHTS[name].exists():
+        pytest.skip(f"{WEIGHTS[name].name} not extracted")
+    tower = load_tower(TowerConfig(name=name, weights=str(WEIGHTS[name])))
+    for size in [(640, 480), (480, 640)]:
+        assert tower.tokens_for(Image.new("RGB", size)) == 256
