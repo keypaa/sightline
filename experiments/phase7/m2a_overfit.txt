@@ -1,0 +1,67 @@
+fetch: wrote experiments/m2a_overfit/seed0/metrics.jsonl
+fetch: wrote experiments/m2a_overfit/seed0/run.json
+arch_list: ['sm_75', 'sm_80', 'sm_86', 'sm_90', 'sm_100', 'sm_120']
+device: NVIDIA A10 memory_gb: 23.7
+output_scale: 0.11013
+[seed 0]  step 10/500  2%  loss 7.1566  5.138 s/step  elapsed 0:51  eta 41:57
+[seed 0]  step 20/500  4%  loss 5.7331  5.173 s/step  elapsed 1:43  eta 41:23
+[seed 0]  step 30/500  6%  loss 4.4963  5.193 s/step  elapsed 2:35  eta 40:40
+[seed 0]  step 40/500  8%  loss 3.1668  5.212 s/step  elapsed 3:28  eta 39:57
+[seed 0]  step 50/500  10%  loss 2.3035  5.220 s/step  elapsed 4:21  eta 39:09
+[seed 0]  step 60/500  12%  loss 1.6470  5.237 s/step  elapsed 5:13  eta 38:24
+[seed 0]  step 70/500  14%  loss 1.1071  5.266 s/step  elapsed 6:06  eta 37:44
+[seed 0]  step 80/500  16%  loss 0.8010  5.272 s/step  elapsed 6:59  eta 36:54
+[seed 0]  step 90/500  18%  loss 0.5407  5.278 s/step  elapsed 7:52  eta 36:03
+[seed 0]  step 100/500  20%  loss 0.3800  5.277 s/step  elapsed 8:44  eta 35:10
+[seed 0]  step 110/500  22%  loss 0.2716  5.274 s/step  elapsed 9:37  eta 34:16
+[seed 0]  step 120/500  24%  loss 0.1607  5.273 s/step  elapsed 10:30  eta 33:23
+[seed 0]  step 130/500  26%  loss 0.1445  5.262 s/step  elapsed 11:22  eta 32:27
+[seed 0]  step 140/500  28%  loss 0.0932  5.261 s/step  elapsed 12:15  eta 31:34
+[seed 0]  step 150/500  30%  loss 0.0547  5.265 s/step  elapsed 13:08  eta 30:42
+[seed 0]  step 160/500  32%  loss 0.0412  5.271 s/step  elapsed 14:00  eta 29:52
+[seed 0]  step 170/500  34%  loss 0.0236  5.279 s/step  elapsed 14:53  eta 29:02
+[seed 0]  step 180/500  36%  loss 0.0193  5.280 s/step  elapsed 15:46  eta 28:09
+[seed 0]  step 190/500  38%  loss 0.0065  5.281 s/step  elapsed 16:39  eta 27:17
+[seed 0]  step 200/500  40%  loss 0.0030  5.282 s/step  elapsed 17:32  eta 26:24
+[seed 0]  checkpoint at step 200/500
+[seed 0]  step 210/500  42%  loss 0.0013  5.282 s/step  elapsed 18:25  eta 25:31
+[seed 0]  step 220/500  44%  loss 0.0006  5.281 s/step  elapsed 19:18  eta 24:38
+[seed 0]  step 230/500  46%  loss 0.0004  5.281 s/step  elapsed 20:11  eta 23:45
+[seed 0]  step 240/500  48%  loss 0.0003  5.280 s/step  elapsed 21:04  eta 22:52
+[seed 0]  step 250/500  50%  loss 0.0002  5.278 s/step  elapsed 21:56  eta 21:59
+[seed 0]  step 260/500  52%  loss 0.0002  5.279 s/step  elapsed 22:49  eta 21:06
+[seed 0]  step 270/500  54%  loss 0.0001  5.279 s/step  elapsed 23:42  eta 20:14
+[seed 0]  step 280/500  56%  loss 0.0001  5.279 s/step  elapsed 24:35  eta 19:21
+[seed 0]  step 290/500  58%  loss 0.0001  5.281 s/step  elapsed 25:28  eta 18:29
+[seed 0]  step 300/500  60%  loss 0.0001  5.282 s/step  elapsed 26:21  eta 17:36
+[seed 0]  step 310/500  62%  loss 0.0001  5.283 s/step  elapsed 27:13  eta 16:43
+[seed 0]  step 320/500  64%  loss 0.0001  5.284 s/step  elapsed 28:06  eta 15:51
+[seed 0]  step 330/500  66%  loss 0.0001  5.284 s/step  elapsed 28:59  eta 14:58
+[seed 0]  step 340/500  68%  loss 0.0000  5.284 s/step  elapsed 29:52  eta 14:05
+[seed 0]  step 350/500  70%  loss 0.0000  5.287 s/step  elapsed 30:45  eta 13:13
+[seed 0]  step 360/500  72%  loss 0.0000  5.288 s/step  elapsed 31:38  eta 12:20
+[seed 0]  step 370/500  74%  loss 0.0000  5.289 s/step  elapsed 32:31  eta 11:27
+[seed 0]  step 380/500  76%  loss 0.0000  5.292 s/step  elapsed 33:24  eta 10:35
+[seed 0]  step 390/500  78%  loss 0.0000  5.297 s/step  elapsed 34:17  eta 9:42
+[seed 0]  step 400/500  80%  loss 0.0000  5.296 s/step  elapsed 35:10  eta 8:49
+[seed 0]  checkpoint at step 400/500
+[seed 0]  step 410/500  82%  loss 0.0000  5.296 s/step  elapsed 36:04  eta 7:56
+[seed 0]  step 420/500  84%  loss 0.0000  5.296 s/step  elapsed 36:57  eta 7:03
+[seed 0]  step 430/500  86%  loss 0.0000  5.295 s/step  elapsed 37:49  eta 6:10
+[seed 0]  step 440/500  88%  loss 0.0000  5.295 s/step  elapsed 38:42  eta 5:17
+[seed 0]  step 450/500  90%  loss 0.0000  5.295 s/step  elapsed 39:35  eta 4:24
+[seed 0]  step 460/500  92%  loss 0.0000  5.295 s/step  elapsed 40:28  eta 3:31
+[seed 0]  step 470/500  94%  loss 0.0000  5.295 s/step  elapsed 41:21  eta 2:38
+[seed 0]  step 480/500  96%  loss 0.0000  5.295 s/step  elapsed 42:14  eta 1:45
+[seed 0]  step 490/500  98%  loss 0.0000  5.293 s/step  elapsed 43:07  eta 0:52
+[seed 0]  step 500/500  100%  loss 0.0000  5.286 s/step  elapsed 44:00  eta 0:00
+{
+  "steps": 500,
+  "final_loss": 1.15328249137292e-05,
+  "mean_loss_last_window": 1.1604334126786852e-05,
+  "mean_grad_norm": 0.0005742796265985816,
+  "max_grad_norm": 0.0008929370669648051,
+  "median_step_s": 5.2859068355001
+}
+
+{"exit_code": 0}

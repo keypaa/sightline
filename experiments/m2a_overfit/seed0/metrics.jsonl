@@ -1,0 +1,2 @@
+{"event": "frozen_hash", "n_tensors": 398, "ok": true}
+{"event": "m1b_train", "final_loss": 1.15328249137292e-05, "max_grad_norm": 0.0008929370669648051, "mean_grad_norm": 0.0005742796265985816, "mean_loss_last_window": 1.1604334126786852e-05, "median_step_s": 5.2859068355001, "seed": 0, "steps": 500}

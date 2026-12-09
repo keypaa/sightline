@@ -1,12 +1,12 @@
 {
   "n_records": 19962,
-  "n_contaminated": 50,
+  "n_contaminated": 76,
   "per_benchmark": {
-    "BLINK": 50,
+    "BLINK": 76,
     "MMMU-Pro": 0
   },
   "n_exact": 0,
-  "sscd_threshold": 0.95,
+  "sscd_threshold": 0.75,
   "sscd_model_sha256": "9f26bd4c848cc19b73d2ae92eea6e04886f61a7b764ceb7a13aeee62e6a6db56",
   "benchmark_manifest_sha256": "d41a9804fafb779185805539d0a4f84c89b3cecf132536fbf8d681b85c92d600",
   "n_benchmark_images": {
@@ -35,6 +35,6 @@
       "n_at_least_0.90": 0
     }
   },
-  "corpus_embeddings_sha256": "9db5ed5bded291fb199423c2c663e12acc7391b24e44b6eceac3493a4b2db411",
+  "corpus_embeddings_sha256": "6d7966a21547cbd32c8d57c10a0e40ad3a5bcadbee41cac1879dd2898b4f6e3b",
   "embeddings": "hf://buckets/keypa/sightline-runs/sscd/m2a_iter20k"
 }

@@ -32,8 +32,10 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-SSCD_THRESHOLD = 0.95
-"""Cosine threshold fixed by DECISIONS 0046 for SSCD decontamination."""
+SSCD_THRESHOLD = 0.75
+"""SSCD cosine at or above which an image is a copy (DECISIONS/0072, superseding 0046's
+0.95: every BLINK pair from 0.805 to 0.945 was the same photo, and no score fell
+between 0.60 and 0.80)."""
 
 REQUIRED_BENCHMARKS = ("MMMU-Pro", "BLINK")
 """Both benchmarks must be present; a missing one is a failure, not a clean run."""

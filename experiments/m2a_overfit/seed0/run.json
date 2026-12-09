@@ -1,0 +1,157 @@
+{
+  "attention_backend": "sdpa",
+  "chat_template": {
+    "enable_thinking": false,
+    "rendered_sha256": "1d91a8fec65d03716b986d047a50d68711028dd97f742f687ef69bee7379c454",
+    "tokenizer_sha256": "d5d09f07b48c3086c508b30d1c9114bd1189145b74e982a265350c923acd8101"
+  },
+  "code": {
+    "branch": null,
+    "commit": null,
+    "dirty": null,
+    "note": "not a git checkout"
+  },
+  "config": {
+    "data": {
+      "features_dir": "artifacts/features",
+      "images_dir": "artifacts/m2a_smoke/images",
+      "limit": 32,
+      "name": "m2a_coco",
+      "root": "artifacts/m2a_smoke",
+      "seed": 0,
+      "split": "train"
+    },
+    "eval": {
+      "after_train": false,
+      "debug_generations": 0,
+      "every": 0,
+      "limit": null,
+      "patience": 5,
+      "select_size": 240,
+      "select_split": null,
+      "split": "test"
+    },
+    "probe": {
+      "precision_repeats": 3,
+      "precision_stack": [],
+      "profile": false,
+      "steps": 20,
+      "warmup": 2
+    },
+    "projector": {
+      "calibrate_output_scale": true,
+      "hidden_width": null,
+      "name": "mlp2"
+    },
+    "reader": {
+      "answer_instruction": "",
+      "attn_backend": "sdpa",
+      "chat_template_kwargs": {
+        "enable_thinking": false
+      },
+      "chat_template_sha256": {
+        "rendered_sha256": "1d91a8fec65d03716b986d047a50d68711028dd97f742f687ef69bee7379c454",
+        "tokenizer_sha256": "d5d09f07b48c3086c508b30d1c9114bd1189145b74e982a265350c923acd8101"
+      },
+      "dtype": "bfloat16",
+      "image_token": "<|image_pad|>",
+      "local_dir": "artifacts/models/Qwen3-4B",
+      "model_id": "Qwen/Qwen3-4B",
+      "revision": "1cfa9a7208912126459214e8b04321603b3df60c"
+    },
+    "run_name": "m2a_overfit",
+    "tower": {
+      "attn_backend": "eager",
+      "canvas": 448,
+      "dtype": "bfloat16",
+      "hub_repo": null,
+      "hub_revision": null,
+      "name": "k26",
+      "revision": "7eb5002f6aadc958aed6a9177b7ed26bb94011bb",
+      "sha256": null,
+      "weights": "artifacts/k26_vision_7eb5002f.safetensors"
+    },
+    "training": {
+      "autocast": "bfloat16",
+      "betas": [
+        0.9,
+        0.95
+      ],
+      "global_batch": 32,
+      "grad_clip": 1.0,
+      "log_every": 0,
+      "lr": 3e-05,
+      "max_steps": 500,
+      "micro_batch": 2,
+      "progress_every": 10,
+      "save_every": 200,
+      "seed": 0,
+      "speed": [],
+      "sweep_lrs": [],
+      "track_grad_norm": false,
+      "trim_logits": true,
+      "warmup_steps": 50,
+      "weight_decay": 0.1
+    }
+  },
+  "created_utc": "2026-12-09T20:03:16.554367+00:00",
+  "dry_run": false,
+  "dtypes": {
+    "autocast": "bfloat16",
+    "optimizer_state": "float32",
+    "projector": "float32",
+    "reader": "bfloat16",
+    "tower": "bfloat16"
+  },
+  "environment": {
+    "arch_list": [
+      "sm_75",
+      "sm_80",
+      "sm_86",
+      "sm_90",
+      "sm_100",
+      "sm_120"
+    ],
+    "cuda_available": true,
+    "device_count": 1,
+    "device_name": "NVIDIA A10",
+    "huggingface_hub": "1.25.1",
+    "numpy": "2.5.1",
+    "python": "3.12.10",
+    "safetensors": "0.8.0",
+    "tokenizers": "0.22.2",
+    "torch": "2.13.0+cu130",
+    "transformers": "5.12.1"
+  },
+  "gpu_hours": 0.7366,
+  "metrics_path": "metrics.jsonl",
+  "models": {
+    "reader": {
+      "dtype": "bfloat16",
+      "model_id": "Qwen/Qwen3-4B",
+      "revision": "1cfa9a7208912126459214e8b04321603b3df60c"
+    },
+    "tower": {
+      "dtype": "bfloat16",
+      "name": "k26",
+      "revision": "7eb5002f6aadc958aed6a9177b7ed26bb94011bb",
+      "weights": "artifacts/k26_vision_7eb5002f.safetensors"
+    }
+  },
+  "outcome": "training + G1 evaluation",
+  "run_id": "20261209T200316Z-nogit",
+  "runtime": {
+    "effective_global_batch": 32,
+    "micro_batches_per_step": 16,
+    "n_visual_tokens": 256,
+    "projector_hidden_width": 4608,
+    "projector_input_width": 4608,
+    "projector_output_width": 2560,
+    "reader_attn": "sdpa",
+    "reader_hidden_size": 2560,
+    "tower_attn": "eager"
+  },
+  "schema_version": "0.2",
+  "seed": 0,
+  "tower_attention_backend": "eager"
+}
