@@ -11,28 +11,24 @@ A JSON object mapping benchmark name to a list of image sha256 values::
     {"MMMU-Pro": ["<sha256>", ...], "BLINK": ["<sha256>", ...]}
 
 or a JSONL file with one such object per line (objects are merged). Only hashes
-are stored: the images themselves are supplied separately, as a mapping from
-sha256 to an on-disk path, when similarity matching is requested.
+are stored here; ``tools/m2a_benchmark_images.py`` writes the images and the
+manifest from the pinned parquet files (DECISIONS/0070).
 
 Detection has two layers:
 
-- **Exact** sha256 membership is the baseline. It needs no image files and no
-  model, so it always runs and reports ``similarity: 1.0``.
-- **Similarity** is added only when a callable is injected. The callable has
-  signature ``(Path, Path) -> float`` and is expected to be an SSCD cosine
-  scorer; a result at or above ``SSCD_THRESHOLD`` is a hit. The exact SSCD model
-  is not available locally, so tests pass a stub and the CLI requires the owner
-  to supply the real callable.
-
-[U] MMMU-Pro and BLINK images, and the revision they come from, are not pinned
-yet (DECISIONS 0046). ``benchmark_images`` is the injection point for that set.
+- **Exact:** sha256 membership. It needs no image files and no model, and its rows
+  report ``similarity: 1.0`` (``find_contamination``).
+- **Similarity:** each image's best SSCD cosine against each benchmark, computed
+  once per image by ``sightline.m2a.sscd`` (vectorised, DECISIONS/0070, replacing
+  0047's pairwise callable); a score at or above ``SSCD_THRESHOLD`` is a hit
+  (``similarity_rows``). ``tools/m2a_decontaminate.py`` runs both.
 """
 
 from __future__ import annotations
 
 import json
 from collections import Counter
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -41,8 +37,6 @@ SSCD_THRESHOLD = 0.95
 
 REQUIRED_BENCHMARKS = ("MMMU-Pro", "BLINK")
 """Both benchmarks must be present; a missing one is a failure, not a clean run."""
-
-SscdSimilarity = Callable[[Path, Path], float]
 
 
 def load_benchmark_hashes(path: Path) -> dict[str, set[str]]:
@@ -67,51 +61,39 @@ def load_benchmark_hashes(path: Path) -> dict[str, set[str]]:
 
 
 def find_contamination(
+    records: list[dict[str, Any]], benchmark: Mapping[str, set[str]]
+) -> list[dict[str, Any]]:
+    """Exact layer: one row per (record, benchmark) whose image bytes are a benchmark's."""
+
+    return [
+        {"id": record["id"], "benchmark": name, "sha256": record["sha256"], "similarity": 1.0}
+        for record in records
+        for name in sorted(benchmark)
+        if record["sha256"] in benchmark[name]
+    ]
+
+
+def similarity_rows(
     records: list[dict[str, Any]],
-    benchmark: Mapping[str, set[str]],
-    *,
-    sscd_similarity: SscdSimilarity | None = None,
-    benchmark_images: Mapping[str, Path] | None = None,
+    best: Mapping[str, Sequence[tuple[float, str]]],
+    exact: list[dict[str, Any]],
     threshold: float = SSCD_THRESHOLD,
 ) -> list[dict[str, Any]]:
-    """Return one row per (record, benchmark) whose image is contaminated.
+    """SSCD layer: rows for records whose best match reaches ``threshold``.
 
-    Exact sha256 matches are reported first with ``similarity: 1.0``. When a
-    similarity callable is supplied, the best SSCD score against that
-    benchmark's images is reported for records with no exact match, provided it
-    reaches ``threshold``. ``benchmark_images`` resolves the manifest's hashes to
-    files; it is required for similarity because SSCD needs pixels, not hashes.
+    ``best[name][i]`` is record ``i``'s highest SSCD cosine against benchmark ``name``
+    and the hash of that benchmark image. A (record, benchmark) pair the exact layer
+    already reported is not reported twice.
     """
 
-    if sscd_similarity is not None and benchmark_images is None:
-        raise ValueError("similarity requires benchmark_images (sha256 -> Path)")
-    rows = []
-    for record in records:
-        for name in sorted(benchmark):
-            score = _match_score(record, benchmark[name], sscd_similarity, benchmark_images)
-            if score >= threshold:
-                rows.append(
-                    {"id": record["id"], "benchmark": name, "sha256": record["sha256"],
-                     "similarity": score}
-                )  # fmt: skip
-    return rows
-
-
-def _match_score(
-    record: dict[str, Any],
-    hashes: set[str],
-    sscd_similarity: SscdSimilarity | None,
-    benchmark_images: Mapping[str, Path] | None,
-) -> float:
-    """1.0 for an exact sha256 match, else the best SSCD score, else 0."""
-
-    if record["sha256"] in hashes:
-        return 1.0
-    if sscd_similarity is None or not record.get("path"):
-        return 0.0
-    images = benchmark_images or {}
-    paths = [images[sha] for sha in sorted(hashes) if sha in images]
-    return max((sscd_similarity(Path(record["path"]), path) for path in paths), default=0.0)
+    seen = {(row["id"], row["benchmark"]) for row in exact}
+    return [
+        {"id": record["id"], "benchmark": name, "sha256": record["sha256"],
+         "similarity": round(score, 6), "match": match}
+        for name in sorted(best)
+        for record, (score, match) in zip(records, best[name], strict=True)
+        if score >= threshold and (record["id"], name) not in seen
+    ]  # fmt: skip
 
 
 def write_report(

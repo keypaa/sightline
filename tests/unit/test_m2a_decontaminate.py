@@ -1,22 +1,23 @@
 """Tests for SSCD decontamination against MMMU-Pro and BLINK.
 
-The SSCD model is never loaded here: similarity is always a stubbed callable.
+The SSCD model is never loaded here: embeddings come from a stub (DECISIONS/0070).
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import sys
 from pathlib import Path
 
 import pytest
+import torch
 
 from sightline.m2a.decontaminate import (
     REQUIRED_BENCHMARKS,
     SSCD_THRESHOLD,
     find_contamination,
     load_benchmark_hashes,
+    similarity_rows,
     write_report,
 )
 
@@ -89,146 +90,95 @@ def test_load_benchmark_hashes_reads_jsonl(tmp_path: Path) -> None:
     }
 
 
-def test_similarity_match_is_contamination(tmp_path: Path) -> None:
-    record_path = tmp_path / "rec.jpg"
-    bench_path = tmp_path / "bench.jpg"
-    seen: list[tuple[Path, Path]] = []
-
-    def stub(a: Path, b: Path) -> float:
-        seen.append((a, b))
-        return 0.97
-
-    hits = find_contamination(
-        [{"id": 1, "sha256": "aa", "path": str(record_path)}],
-        {"BLINK": {"bb"}},
-        sscd_similarity=stub,
-        benchmark_images={"bb": bench_path},
-    )
-    assert hits == [{"id": 1, "benchmark": "BLINK", "sha256": "aa", "similarity": 0.97}]
-    assert seen == [(record_path, bench_path)]
+def test_similarity_rows_flag_scores_at_the_threshold_and_skip_exact_pairs() -> None:
+    records = [{"id": 0, "sha256": "aa"}, {"id": 1, "sha256": "bb"}, {"id": 2, "sha256": "cc"}]
+    best = {"BLINK": [(0.99, "x"), (SSCD_THRESHOLD, "y"), (SSCD_THRESHOLD - 0.01, "z")]}
+    exact = [{"id": 0, "benchmark": "BLINK", "sha256": "aa", "similarity": 1.0}]
+    rows = similarity_rows(records, best, exact)
+    assert rows == [
+        {"id": 1, "benchmark": "BLINK", "sha256": "bb", "similarity": SSCD_THRESHOLD,
+         "match": "y"}
+    ]  # fmt: skip
 
 
-def test_similarity_below_threshold_is_not_contamination(tmp_path: Path) -> None:
-    hits = find_contamination(
-        [{"id": 1, "sha256": "aa", "path": str(tmp_path / "rec.jpg")}],
-        {"BLINK": {"bb"}},
-        sscd_similarity=lambda a, b: SSCD_THRESHOLD - 0.01,
-        benchmark_images={"bb": tmp_path / "bench.jpg"},
-    )
-    assert hits == []
-
-
-def test_similarity_without_benchmark_images_fails_loudly(tmp_path: Path) -> None:
-    with pytest.raises(ValueError, match="benchmark_images"):
-        find_contamination(
-            [{"id": 1, "sha256": "aa", "path": str(tmp_path / "rec.jpg")}],
-            {"BLINK": {"bb"}},
-            sscd_similarity=lambda a, b: 0.99,
-        )
-
-
-def _benchmark_manifest(tmp_path: Path, table: dict[str, list[str]]) -> Path:
-    path = tmp_path / "benchmarks.json"
-    path.write_text(json.dumps(table))
-    return path
-
-
-def test_cmd_decontaminate_reports_exact_hits_without_deleting_rows(tmp_path: Path) -> None:
-    """Contamination is a report, not an edit to the corpus."""
-
-    from tools import build_m2a
-
-    root = tmp_path / "run"
+def _corpus(tmp_path: Path, shas: list[str]) -> argparse.Namespace:
+    root, images, bench = tmp_path / "run", tmp_path / "images", tmp_path / "bench"
     root.mkdir()
-    records = [
-        {"id": 0, "sha256": "aa", "path": "/x/0.jpg"},
-        {"id": 1, "sha256": "bb", "path": "/x/1.jpg"},
+    rows = [
+        {"id": i, "sha256": sha, "file_name": f"{i}.jpg", "parsed": True, "messages": []}
+        for i, sha in enumerate(shas)
     ]
-    build_m2a.write_jsonl(root / "fetched.jsonl", records)
-    manifest = _benchmark_manifest(tmp_path, {"MMMU-Pro": ["aa"], "BLINK": ["zz"]})
-    args = argparse.Namespace(
+    (root / "conversations.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    manifest = tmp_path / "benchmarks.json"
+    manifest.write_text(json.dumps({"MMMU-Pro": ["mm"], "BLINK": ["aa"]}))
+    return argparse.Namespace(
         root=root,
-        benchmark_manifest=str(manifest),
-        sscd_callable=None,
-        similarity=False,
-        benchmark_images_dir=None,
-        sscd_threshold=SSCD_THRESHOLD,
+        images_dir=images,
+        benchmark_manifest=manifest,
+        benchmark_images=bench,
+        embeddings=tmp_path / "emb",
+        threshold=SSCD_THRESHOLD,
+        sscd_sha256="stub",
     )
 
-    assert build_m2a.cmd_decontaminate(args) == 0
-    assert build_m2a.read_jsonl(root / "decontamination.jsonl") == [
-        {"id": 0, "benchmark": "MMMU-Pro", "sha256": "aa", "similarity": 1.0}
+
+def stub_embed(near: set[str]):
+    """Corpus images in ``near`` and the MMMU-Pro image share a descriptor; every other
+    image gets its own direction, so its best cosine is 0."""
+
+    axes: dict[str, int] = {}
+
+    def embed(paths):
+        rows = torch.zeros(len(paths), 16)
+        for i, path in enumerate(paths):
+            name = path.name if path.name not in near and path.name != "mm" else "shared"
+            rows[i, axes.setdefault(name, len(axes))] = 1.0
+        return rows
+
+    return embed
+
+
+def test_run_reports_exact_and_sscd_hits_without_touching_the_corpus(tmp_path: Path) -> None:
+    from tools import m2a_decontaminate
+
+    args = _corpus(tmp_path, ["aa", "bb", "cc"])
+    before = (args.root / "conversations.jsonl").read_text()
+    summary = m2a_decontaminate.run(args, stub_embed({"1.jpg"}))
+    hits = [
+        json.loads(line) for line in (args.root / "decontamination.jsonl").read_text().splitlines()
     ]
-    summary = json.loads((root / "decontamination_report.json").read_text())
-    assert summary == {
-        "n_records": 2,
-        "n_contaminated": 1,
-        "per_benchmark": {"MMMU-Pro": 1, "BLINK": 0},
-    }
-    assert not (root / "conversations.jsonl").exists()
+    assert {(h["id"], h["benchmark"]) for h in hits} == {(0, "BLINK"), (1, "MMMU-Pro")}
+    assert summary["n_exact"] == 1
+    assert summary["per_benchmark"] == {"BLINK": 1, "MMMU-Pro": 1}
+    assert json.loads((args.root / "decontamination_report.json").read_text()) == summary
+    assert (args.root / "conversations.jsonl").read_text() == before
 
 
-def test_cmd_decontaminate_names_both_benchmarks_when_clean(tmp_path: Path) -> None:
-    from tools import build_m2a
+def test_run_names_both_benchmarks_when_clean(tmp_path: Path) -> None:
+    from tools import m2a_decontaminate
 
-    root = tmp_path / "run"
-    root.mkdir()
-    build_m2a.write_jsonl(root / "fetched.jsonl", [{"id": 0, "sha256": "aa", "path": "/x/0.jpg"}])
-    manifest = _benchmark_manifest(tmp_path, {"MMMU-Pro": ["mm"], "BLINK": ["bl"]})
-    args = argparse.Namespace(
-        root=root,
-        benchmark_manifest=str(manifest),
-        sscd_callable=None,
-        similarity=False,
-        benchmark_images_dir=None,
-        sscd_threshold=SSCD_THRESHOLD,
-    )
-
-    assert build_m2a.cmd_decontaminate(args) == 0
-    summary = json.loads((root / "decontamination_report.json").read_text())
+    args = _corpus(tmp_path, ["bb"])
+    summary = m2a_decontaminate.run(args, stub_embed(set()))
     assert summary["n_contaminated"] == 0
-    assert summary["per_benchmark"] == {"MMMU-Pro": 0, "BLINK": 0}
-    assert (root / "decontamination.jsonl").read_text() == ""
+    assert summary["per_benchmark"] == {"BLINK": 0, "MMMU-Pro": 0}
 
 
-def test_cmd_decontaminate_refuses_manifest_missing_a_benchmark(tmp_path: Path) -> None:
-    from tools import build_m2a
+def test_run_refuses_a_manifest_missing_a_benchmark(tmp_path: Path) -> None:
+    from tools import m2a_decontaminate
 
-    root = tmp_path / "run"
-    root.mkdir()
-    manifest = _benchmark_manifest(tmp_path, {"MMMU-Pro": ["mm"]})
-    args = argparse.Namespace(
-        root=root,
-        benchmark_manifest=str(manifest),
-        sscd_callable=None,
-        similarity=False,
-        benchmark_images_dir=None,
-        sscd_threshold=SSCD_THRESHOLD,
-    )
-
+    args = _corpus(tmp_path, ["bb"])
+    args.benchmark_manifest.write_text(json.dumps({"MMMU-Pro": ["mm"]}))
     with pytest.raises(ValueError, match="BLINK"):
-        build_m2a.cmd_decontaminate(args)
+        m2a_decontaminate.run(args, stub_embed(set()))
 
 
-def test_similarity_without_callable_fails_loudly(tmp_path: Path, monkeypatch, capsys) -> None:
-    """A requested similarity mode must never silently fall back to exact-only."""
+def test_embeddings_are_cached_and_reused(tmp_path: Path) -> None:
+    from tools import m2a_decontaminate
 
-    from tools import build_m2a
+    args = _corpus(tmp_path, ["bb", "cc"])
+    m2a_decontaminate.run(args, stub_embed(set()))
 
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "build_m2a.py",
-            "--root",
-            str(tmp_path),
-            "decontaminate",
-            "--benchmark-manifest",
-            str(tmp_path / "benchmarks.json"),
-            "--similarity",
-        ],
-    )
-    with pytest.raises(SystemExit) as excinfo:
-        build_m2a.main()
-    assert excinfo.value.code == 2
-    assert "--sscd-callable" in capsys.readouterr().err
+    def refuse(paths):
+        raise AssertionError("re-embedded")
+
+    m2a_decontaminate.run(args, refuse)
