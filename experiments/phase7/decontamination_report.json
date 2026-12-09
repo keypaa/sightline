@@ -1,0 +1,40 @@
+{
+  "n_records": 19962,
+  "n_contaminated": 50,
+  "per_benchmark": {
+    "BLINK": 50,
+    "MMMU-Pro": 0
+  },
+  "n_exact": 0,
+  "sscd_threshold": 0.95,
+  "sscd_model_sha256": "9f26bd4c848cc19b73d2ae92eea6e04886f61a7b764ceb7a13aeee62e6a6db56",
+  "benchmark_manifest_sha256": "d41a9804fafb779185805539d0a4f84c89b3cecf132536fbf8d681b85c92d600",
+  "n_benchmark_images": {
+    "BLINK": 7331,
+    "MMMU-Pro": 3600
+  },
+  "best_score": {
+    "BLINK": {
+      "max": 0.9975,
+      "p50_p99_p999": [
+        0.1978,
+        0.3218,
+        0.9918
+      ],
+      "n_at_least_0.80": 76,
+      "n_at_least_0.90": 59
+    },
+    "MMMU-Pro": {
+      "max": 0.3239,
+      "p50_p99_p999": [
+        0.1606,
+        0.2253,
+        0.2577
+      ],
+      "n_at_least_0.80": 0,
+      "n_at_least_0.90": 0
+    }
+  },
+  "corpus_embeddings_sha256": "9db5ed5bded291fb199423c2c663e12acc7391b24e44b6eceac3493a4b2db411",
+  "embeddings": "hf://buckets/keypa/sightline-runs/sscd/m2a_iter20k"
+}

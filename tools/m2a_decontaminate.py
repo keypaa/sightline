@@ -2,8 +2,9 @@
 
 Writes ``decontamination.jsonl`` (one row per hit) and ``decontamination_report.json``
 under ``--root``; ``build_m2a.py manifest`` excludes every flagged image (0063). The
-corpus files are never edited (0047). SSCD embeddings are cached under
-``--embeddings``, so a rerun costs no model calls (DECISIONS/0070).
+corpus files are never edited (0047). This local path embeds on the CPU and caches
+under ``--embeddings``; the real run uses ``modal/sscd_decontaminate.py``, which embeds
+on a GPU and keeps the embeddings in the HF bucket (DECISIONS/0070).
 
     PYTHONPATH=src uv run python tools/m2a_decontaminate.py
 """
@@ -52,22 +53,21 @@ def cached_embeddings(embed, paths: list[Path], cache: Path) -> torch.Tensor:
     return embeddings
 
 
-def run(args: argparse.Namespace, embed) -> dict:
-    benchmark = load_benchmark_hashes(args.benchmark_manifest)
-    missing = [name for name in REQUIRED_BENCHMARKS if name not in benchmark]
-    if missing:
-        raise ValueError(f"benchmark manifest is missing required benchmarks: {missing}")
-    records = corpus_records(args.root, args.images_dir)
-    exact = find_contamination(records, benchmark)
-    corpus = cached_embeddings(embed, [r["path"] for r in records], args.embeddings / "corpus.pt")
+def sscd_scores(corpus: torch.Tensor, references: dict[str, tuple[list[str], torch.Tensor]]):
+    """Each corpus image's best (cosine, benchmark hash) per benchmark, and their spread."""
+
     best, nearest = {}, {}
-    for name in sorted(benchmark):
-        hashes = sorted(benchmark[name])
-        paths = [args.benchmark_images / name / sha for sha in hashes]
-        refs = cached_embeddings(embed, paths, args.embeddings / f"{name}.pt")
+    for name, (hashes, refs) in sorted(references.items()):
         scores, index = best_matches(corpus, refs)
         best[name] = [(float(s), hashes[i]) for s, i in zip(scores, index, strict=True)]
         nearest[name] = describe(scores)
+    return best, nearest
+
+
+def write_outputs(args, records, benchmark, best, nearest) -> dict:
+    """The hit rows and the report under ``args.root``; the corpus files are not touched."""
+
+    exact = find_contamination(records, benchmark)
     rows = exact + similarity_rows(records, best, exact, args.threshold)
     summary = write_report(
         args.root / "decontamination.jsonl",
@@ -85,6 +85,29 @@ def run(args: argparse.Namespace, embed) -> dict:
     )
     (args.root / "decontamination_report.json").write_text(json.dumps(summary, indent=2))
     return summary
+
+
+def required_benchmarks(path: Path) -> dict[str, set[str]]:
+    benchmark = load_benchmark_hashes(path)
+    missing = [name for name in REQUIRED_BENCHMARKS if name not in benchmark]
+    if missing:
+        raise ValueError(f"benchmark manifest is missing required benchmarks: {missing}")
+    return benchmark
+
+
+def run(args: argparse.Namespace, embed) -> dict:
+    """Local run: embed with ``embed`` (cached under ``args.embeddings``), then report."""
+
+    benchmark = required_benchmarks(args.benchmark_manifest)
+    records = corpus_records(args.root, args.images_dir)
+    corpus = cached_embeddings(embed, [r["path"] for r in records], args.embeddings / "corpus.pt")
+    references = {}
+    for name in sorted(benchmark):
+        hashes = sorted(benchmark[name])
+        paths = [args.benchmark_images / name / sha for sha in hashes]
+        references[name] = (hashes, cached_embeddings(embed, paths, args.embeddings / f"{name}.pt"))
+    best, nearest = sscd_scores(corpus, references)
+    return write_outputs(args, records, benchmark, best, nearest)
 
 
 def describe(scores: torch.Tensor) -> dict:

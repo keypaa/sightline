@@ -12,6 +12,7 @@ short side to 288 (bilinear), then ImageNet normalisation.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -34,29 +35,38 @@ def preprocess(image: Image.Image) -> torch.Tensor:
     return (x - MEAN) / STD
 
 
+def _load(path: Path) -> torch.Tensor:
+    with Image.open(path) as image:
+        return preprocess(image)
+
+
 class SscdEmbedder:
-    def __init__(self, model: torch.nn.Module) -> None:
-        self.model = model.eval()
+    def __init__(self, model: torch.nn.Module, device: str = "cpu") -> None:
+        self.device = device
+        self.model = model.eval().to(device)
 
     @classmethod
-    def load(cls, path: Path, sha256: str) -> SscdEmbedder:
+    def load(cls, path: Path, sha256: str, device: str = "cpu") -> SscdEmbedder:
         """The TorchScript model, after its file hash matches the pinned one."""
 
         digest = file_sha256(path)
         if digest != sha256:
             raise ValueError(f"{path}: SHA-256 {digest} is not the pinned {sha256}")
-        return cls(torch.jit.load(str(path), map_location="cpu"))
+        return cls(torch.jit.load(str(path), map_location="cpu"), device)
 
-    def embed(self, paths: Sequence[Path], batch: int = 1) -> torch.Tensor:
-        """``(n, d)`` unit descriptors. Images of one batch must share a size."""
+    def embed(self, paths: Sequence[Path], workers: int = 8) -> torch.Tensor:
+        """``(n, d)`` unit descriptors, one image per forward (sizes differ).
+
+        Decoding and resizing run on ``workers`` threads ahead of the model, so a GPU
+        is not left waiting on the CPU.
+        """
 
         rows = []
-        for start in range(0, len(paths), batch):
-            with torch.no_grad():
-                for path in paths[start : start + batch]:
-                    with Image.open(path) as image:
-                        x = preprocess(image).unsqueeze(0)
-                    rows.append(self.model(x))
+        with ThreadPoolExecutor(workers) as pool, torch.no_grad():
+            for x in pool.map(_load, paths):
+                rows.append(self.model(x.unsqueeze(0).to(self.device)).float().cpu())
+        if not rows:
+            return torch.empty(0, 0)
         return torch.nn.functional.normalize(torch.cat(rows), dim=1)
 
 

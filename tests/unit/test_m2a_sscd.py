@@ -32,7 +32,7 @@ def test_preprocess_resizes_the_short_side_and_normalises(tmp_path) -> None:
 
 def test_descriptors_are_unit_length(tmp_path) -> None:
     paths = [image(tmp_path, f"{i}.png", (i * 40, 10, 200)) for i in range(5)]
-    emb = SscdEmbedder(Stub()).embed(paths, batch=2)
+    emb = SscdEmbedder(Stub()).embed(paths, workers=2)
     assert emb.shape == (5, 3)
     assert torch.allclose(emb.norm(dim=1), torch.ones(5))
 

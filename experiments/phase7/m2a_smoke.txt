@@ -1,0 +1,31 @@
+fetch: wrote experiments/m2a/probe/micro2/metrics.jsonl
+fetch: wrote experiments/m2a/probe/micro2/run.json
+arch_list: ['sm_75', 'sm_80', 'sm_86', 'sm_90', 'sm_100', 'sm_120']
+device: NVIDIA A10 memory_gb: 23.7
+output_scale: 0.11013
+{
+  "steps": 2,
+  "warmup": 2,
+  "step_s": 5.0491,
+  "median_step_s": 5.0462,
+  "max_step_s": 5.0507,
+  "loss_first": 8.630121558904648,
+  "loss_last": 8.398796111345291,
+  "peak_gpu_memory_mb": 12542.0,
+  "peak_rss_mb": 8945.5,
+  "elapsed_s": 20.79,
+  "seed": 0,
+  "micro_batch": 2,
+  "trim_logits": true,
+  "identity": {
+    "losses": [
+      8.855629652738571,
+      8.756825685501099,
+      8.630121558904648,
+      8.398796111345291
+    ],
+    "projector_sha256": "ee7c2e1bf8e69d30b889c4a6769f0e88b880fbf51e5a7bee918ba3faeea34062"
+  }
+}
+
+{"exit_code": 0}
