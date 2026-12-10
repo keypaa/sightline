@@ -27,14 +27,14 @@ from sightline.m2a.claims import (
 from sightline.m2a.ids import now_iso
 from sightline.m2a.transport import TransportError
 
-# Two verifiers from families other than the annotator (DECISIONS/0049 item 3). The
-# second is SubQ Savant 1.4 instead of Particle-1 (owner, DECISIONS/0064): faster,
-# and Particle-1 dropped calls in the live check. Both run through opencode.
-VERIFIERS = ("opencode/hy4-flash-free", "opencode/subq-savant-1.4-free")
+# Two verifiers from families other than the annotator (DECISIONS/0049 item 3), both
+# free on the Kilo gateway through opencode (owner, DECISIONS/0073): the opencode
+# free pair of 0064 allowed about 25 claims a day.
+VERIFIERS = ("kilo/meta/muse-ember-1.1:free", "kilo/nvidia/nemotron-3.5-super-vl:free")
 
 # The blind reader answers without the image. DECISIONS/0053 chose the first
-# verifier's model for it: the same model, a different job.
-BLIND_MODEL = "opencode/hy4-flash-free"
+# verifier's model for it: the same model, a different job (carried over by 0073).
+BLIND_MODEL = "kilo/meta/muse-ember-1.1:free"
 
 
 def judge_verdict(raw: str) -> tuple[str, str]:

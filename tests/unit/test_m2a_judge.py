@@ -156,11 +156,11 @@ def test_blind_resume_heals_errors_and_skips_answered_claims(tmp_path):
 
 
 def test_blind_model_default_matches_the_spec():
-    """DECISIONS 0053: the blind reader is hy4, never the annotator."""
+    """DECISIONS 0053 and 0073: the blind reader is the first verifier, never the annotator."""
 
     from sightline.m2a.judge import BLIND_MODEL, VERIFIERS
 
-    assert BLIND_MODEL == "opencode/hy4-flash-free"
+    assert BLIND_MODEL == VERIFIERS[0] == "kilo/meta/muse-ember-1.1:free"
     assert BLIND_MODEL in VERIFIERS
 
 
@@ -344,7 +344,7 @@ def test_an_empty_completion_is_an_error_not_a_cant_tell():
     assert verdict == "can't-tell"
 
 
-def test_both_0049_verifiers_judge_by_default():
+def test_both_0073_verifiers_judge_by_default():
     from sightline.m2a.judge import VERIFIERS
 
-    assert VERIFIERS == ("opencode/hy4-flash-free", "opencode/subq-savant-1.4-free")
+    assert VERIFIERS == ("kilo/meta/muse-ember-1.1:free", "kilo/nvidia/nemotron-3.5-super-vl:free")
