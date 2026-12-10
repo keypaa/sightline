@@ -348,3 +348,56 @@ def test_both_0073_verifiers_judge_by_default():
     from sightline.m2a.judge import VERIFIERS
 
     assert VERIFIERS == ("kilo/meta/muse-ember-1.1:free", "kilo/nvidia/nemotron-3.5-super-vl:free")
+
+
+class _Quota:
+    """A verifier that answers from a script: 'ok' gives a verdict, '429' a rate limit."""
+
+    def __init__(self, script):
+        import itertools
+        import threading
+
+        self.model = "v1"
+        self.script = itertools.cycle(script)
+        self.calls = 0
+        self._lock = threading.Lock()
+
+    def __call__(self, image, prompt):
+        from sightline.m2a.transport import RateLimited
+
+        with self._lock:
+            self.calls += 1
+            step = next(self.script)
+        if step == "429":
+            raise RateLimited(status=429, message="Rate limit exceeded")
+        return "VERDICT: true\nEVIDENCE: seen"
+
+
+def _claims(n):
+    return [claim(image_id=i) for i in range(n)]
+
+
+def test_serial_judge_stops_after_three_rate_limits():
+    caller = _Quota(["429"])
+
+    judge_claims(_claims(50), [caller], workers=1)
+
+    assert caller.calls == 3
+
+
+def test_parallel_judge_stops_submitting_after_three_rate_limits():
+    """The 2026-12-10 run kept calling after the 429s: 1,620 error rows."""
+
+    caller = _Quota(["429"])
+
+    judge_claims(_claims(200), [caller], workers=4)
+
+    assert caller.calls <= 3 + 4
+
+
+def test_a_verdict_resets_the_rate_limit_count():
+    caller = _Quota(["429", "429", "ok"])
+
+    results = judge_claims(_claims(30), [caller], workers=1)
+
+    assert len(results) == 30

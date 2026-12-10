@@ -10,7 +10,9 @@ from __future__ import annotations
 import functools
 import hashlib
 import re
-from concurrent.futures import ThreadPoolExecutor
+import sys
+import threading
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from pathlib import Path
 from typing import Any
 
@@ -25,7 +27,7 @@ from sightline.m2a.claims import (
     claim_from_row,
 )
 from sightline.m2a.ids import now_iso
-from sightline.m2a.transport import TransportError
+from sightline.m2a.transport import RATE_LIMIT_PREFIX, TransportError
 
 # Two verifiers from families other than the annotator (DECISIONS/0049 item 3), both
 # free on the Kilo gateway through opencode (owner, DECISIONS/0073): the opencode
@@ -163,7 +165,32 @@ def ask_verifier(caller: Any, claim: Claim) -> Verdict:
     return Verdict(caller.model, verdict, evidence)
 
 
-def _serial(work, todo: list, on_row: Any, max_consecutive_failures: int) -> list[ClaimResult]:
+class QuotaBreaker:
+    """Trips after `limit` rate-limited calls in a row; any verdict resets the count.
+
+    Shared by every worker, so a run stops asking once the provider's quota is
+    spent instead of turning each remaining call into an error row.
+    """
+
+    def __init__(self, limit: int) -> None:
+        self.limit = limit
+        self._count = 0
+        self._lock = threading.Lock()
+
+    @property
+    def tripped(self) -> bool:
+        with self._lock:
+            return self._count >= self.limit
+
+    def note(self, verdict: Verdict) -> None:
+        rate_limited = (verdict.error or "").startswith(RATE_LIMIT_PREFIX)
+        with self._lock:
+            self._count = self._count + 1 if rate_limited else 0
+            if self._count == self.limit:
+                print(f"[judge] stopped: {self.limit} rate limits in a row", file=sys.stderr)
+
+
+def _serial(work, todo: list, max_consecutive_failures: int, breaker) -> list[ClaimResult]:
     """Judge in order, stopping after a run of claims whose every call failed."""
 
     results: list[ClaimResult] = []
@@ -171,20 +198,44 @@ def _serial(work, todo: list, on_row: Any, max_consecutive_failures: int) -> lis
     for item in todo:
         result = work(item)
         results.append(result)
-        on_row(result)
         failed = bool(result.verdicts) and all(v.error for v in result.verdicts)
         failures = failures + 1 if failed else 0
-        if failures >= max_consecutive_failures:
+        if failures >= max_consecutive_failures or breaker.tripped:
             break
     return results
 
 
-def _judge_one(claim: Claim, *, callers, prior, on_verdict) -> ClaimResult:
+def _bounded(work, todo: list, workers: int, breaker) -> list[ClaimResult]:
+    """At most `workers` claims in flight; no new claim once the breaker trips.
+
+    ``pool.map`` would submit every claim up front, so nothing could stop it.
+    """
+
+    remaining = iter(todo)
+    results: list[ClaimResult] = []
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+
+        def submit() -> set:
+            item = next(remaining, None)
+            return set() if item is None or breaker.tripped else {pool.submit(work, item)}
+
+        inflight: set = set().union(*(submit() for _ in range(workers)))
+        while inflight:
+            done, inflight = wait(inflight, return_when=FIRST_COMPLETED)
+            results += [future.result() for future in done]
+            inflight |= set().union(*(submit() for _ in done))
+    return results
+
+
+def _judge_one(claim: Claim, *, callers, prior, on_verdict, breaker) -> ClaimResult:
     verdicts = []
     for caller in callers:
         verdict = prior.get((claim.claim_id, caller.model))
         if verdict is None:
+            if breaker.tripped:
+                break
             verdict = ask_verifier(caller, claim)
+            breaker.note(verdict)
             on_verdict(claim, verdict)
         verdicts.append(verdict)
     return ClaimResult(claim=claim, verdicts=verdicts)
@@ -198,6 +249,7 @@ def judge_claims(
     on_row: Any = None,
     workers: int = 1,
     max_consecutive_failures: int = 10,
+    max_rate_limits: int = 3,
     on_verdict: Any = None,
 ) -> list[ClaimResult]:
     """Judge every claim with every caller, resuming from an existing results file.
@@ -205,7 +257,8 @@ def judge_claims(
     A claim that already has a verdict from a given model is not re-asked, so a run
     interrupted by a rate limit can be restarted without spending the quota again.
     Claims are judged in parallel; the callers for one claim stay sequential so the
-    claim's own verdicts stay together.
+    claim's own verdicts stay together. After `max_rate_limits` rate-limited calls in
+    a row, no further call is made: rerun once the quota resets.
     """
 
     require_claim_ids(claims)
@@ -213,12 +266,15 @@ def judge_claims(
     on_row = on_row or (lambda result: None)
     on_verdict = on_verdict or (lambda claim, verdict: None)
 
-    work = functools.partial(_judge_one, callers=callers, prior=prior, on_verdict=on_verdict)
+    breaker = QuotaBreaker(max_rate_limits)
+    work = functools.partial(
+        _judge_one, callers=callers, prior=prior, on_verdict=on_verdict, breaker=breaker
+    )
     todo = [c for c in claims if any((c.claim_id, k.model) not in prior for k in callers)]
     if workers <= 1:
-        return _serial(work, todo, on_row, max_consecutive_failures)
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        results = list(pool.map(work, todo))
+        results = _serial(work, todo, max_consecutive_failures, breaker)
+    else:
+        results = _bounded(work, todo, workers, breaker)
     for result in results:
         on_row(result)
     return results

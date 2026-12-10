@@ -28,6 +28,10 @@ RATE_LIMIT_STATUSES = frozenset({402, 429})
 _RATE_TEXT = re.compile(r"rate limit|quota|credit|usage limit|insufficient", re.IGNORECASE)
 
 
+RATE_LIMIT_PREFIX = "rate limited"
+"""How a ``RateLimited`` error's text starts, so a recorded error row can be told apart."""
+
+
 class TransportError(RuntimeError):
     """A call failed for a reason other than rate limiting."""
 
@@ -38,7 +42,7 @@ class RateLimited(TransportError):
     def __init__(self, status: int | None, message: str) -> None:
         self.status = status
         self.message = message
-        super().__init__(f"rate limited (HTTP {status}): {message}")
+        super().__init__(f"{RATE_LIMIT_PREFIX} (HTTP {status}): {message}")
 
 
 def _raise_error_event(error: dict[str, Any]) -> None:
