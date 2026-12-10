@@ -166,7 +166,10 @@ def ask_verifier(caller: Any, claim: Claim) -> Verdict:
 
 
 class QuotaBreaker:
-    """Trips after `limit` rate-limited calls in a row; any verdict resets the count.
+    """Trips after `limit` rate-limited calls in a row, and stays tripped.
+
+    A verdict before the trip resets the count; one after it (an in-flight call
+    finishing late) does not, or the run would start asking again.
 
     Shared by every worker, so a run stops asking once the provider's quota is
     spent instead of turning each remaining call into an error row.
@@ -175,18 +178,22 @@ class QuotaBreaker:
     def __init__(self, limit: int) -> None:
         self.limit = limit
         self._count = 0
+        self._tripped = False
         self._lock = threading.Lock()
 
     @property
     def tripped(self) -> bool:
         with self._lock:
-            return self._count >= self.limit
+            return self._tripped
 
     def note(self, verdict: Verdict) -> None:
         rate_limited = (verdict.error or "").startswith(RATE_LIMIT_PREFIX)
         with self._lock:
+            if self._tripped:
+                return
             self._count = self._count + 1 if rate_limited else 0
-            if self._count == self.limit:
+            if self._count >= self.limit:
+                self._tripped = True
                 print(f"[judge] stopped: {self.limit} rate limits in a row", file=sys.stderr)
 
 

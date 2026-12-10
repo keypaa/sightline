@@ -401,3 +401,18 @@ def test_a_verdict_resets_the_rate_limit_count():
     results = judge_claims(_claims(30), [caller], workers=1)
 
     assert len(results) == 30
+
+
+def test_the_breaker_stays_tripped_after_a_late_verdict():
+    """An in-flight call that succeeds after the trip must not restart the run."""
+
+    from sightline.m2a.claims import Verdict
+    from sightline.m2a.judge import QuotaBreaker
+
+    breaker = QuotaBreaker(3)
+    limited = Verdict("v1", "can't-tell", error="rate limited (HTTP 429): x")
+    for _ in range(3):
+        breaker.note(limited)
+    breaker.note(Verdict("v1", "true"))
+
+    assert breaker.tripped
