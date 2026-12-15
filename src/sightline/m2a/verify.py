@@ -46,6 +46,7 @@ from sightline.m2a.gate import gate_summary, summarise, summarise_blind
 from sightline.m2a.ids import now_iso
 from sightline.m2a.judge import (
     BLIND_MODEL,
+    SERVED_SETTINGS,
     VERIFIERS,
     judge_blind,
     judge_claims,
@@ -125,12 +126,23 @@ def _appender(path: Path):
     return on_verdict
 
 
-def cmd_judge(args: argparse.Namespace) -> int:
+def _caller(model: str, args: argparse.Namespace) -> Any:
+    """A served model when --base-url is given (the RTX box, 0074), else opencode."""
+
+    if getattr(args, "base_url", None):
+        from sightline.m2a.served import ServedCaller
+
+        settings = SERVED_SETTINGS.get(model, {})
+        return ServedCaller(model, base_url=args.base_url, timeout=args.timeout, **settings)
     from sightline.m2a.transport import CliCaller
 
+    return CliCaller(model, timeout=args.timeout)
+
+
+def cmd_judge(args: argparse.Namespace) -> int:
     claims = _claims_to_judge(args)
     existing = _drop_error_rows(args.out)
-    callers = [CliCaller(model, timeout=args.timeout) for model in args.models]
+    callers = [_caller(model, args) for model in args.models]
     judge_claims(
         claims, callers, existing=existing, on_verdict=_appender(args.out), workers=args.workers
     )
@@ -149,8 +161,6 @@ def cmd_judge(args: argparse.Namespace) -> int:
 
 
 def cmd_blind(args: argparse.Namespace) -> int:
-    from sightline.m2a.transport import CliCaller
-
     claims = _read_claims(args.claims)
     if args.sample:
         # Same draw as judge's real claims, so blind and vision answers pair.
@@ -164,7 +174,7 @@ def cmd_blind(args: argparse.Namespace) -> int:
             handle.write(json.dumps(row) + "\n")
             handle.flush()
 
-        judge_blind(pending, CliCaller(args.model), model=args.model, on_row=on_row)
+        judge_blind(pending, _caller(args.model, args), model=args.model, on_row=on_row)
     print(json.dumps(summarise_blind(read_jsonl(args.out)), indent=2), flush=True)
     return 0
 
@@ -200,6 +210,9 @@ def _parser() -> argparse.ArgumentParser:
     judge.add_argument("--models", nargs="+", default=list(VERIFIERS))
     judge.add_argument("--out", type=Path, default=GROUNDING / "verdicts.jsonl")
     judge.add_argument("--timeout", type=int, default=300)
+    judge.add_argument(
+        "--base-url", default=None, help="a vLLM server, e.g. http://localhost:8000/v1"
+    )
     judge.add_argument("--workers", type=int, default=1, help="claims judged concurrently")
     judge.add_argument("--sample", type=int, default=0, help="judge at most N claims (0 means all)")
     judge.add_argument("--sample-seed", type=int, default=0)
@@ -207,6 +220,10 @@ def _parser() -> argparse.ArgumentParser:
     blind = sub.add_parser("blind", help="questions -> text-only answers")
     blind.add_argument("--claims", type=Path, default=GROUNDING / "claims.jsonl")
     blind.add_argument("--model", default=BLIND_MODEL)
+    blind.add_argument(
+        "--base-url", default=None, help="a vLLM server, e.g. http://localhost:8000/v1"
+    )
+    blind.add_argument("--timeout", type=int, default=300)
     blind.add_argument("--out", type=Path, default=GROUNDING / "blind.jsonl")
     blind.add_argument("--sample", type=int, default=0, help="blind at most N claims (0 means all)")
     blind.add_argument("--sample-seed", type=int, default=0)

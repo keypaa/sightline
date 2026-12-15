@@ -29,14 +29,25 @@ from sightline.m2a.claims import (
 from sightline.m2a.ids import now_iso
 from sightline.m2a.transport import RATE_LIMIT_PREFIX, TransportError
 
-# Two verifiers from families other than the annotator (DECISIONS/0049 item 3), both
-# free on the Kilo gateway through opencode (owner, DECISIONS/0073): the opencode
-# free pair of 0064 allowed about 25 claims a day.
-VERIFIERS = ("kilo/meta/muse-ember-1.1:free", "kilo/nvidia/nemotron-3.5-super-vl:free")
+# Two verifiers from families other than the annotator (DECISIONS/0049 item 3), served
+# by vLLM on the RTX box one at a time (owner, DECISIONS/0074): the free APIs of
+# 0064 and 0073 allowed a few dozen claims per quota window.
+VERIFIERS = ("google/gemma-4-26B-A4B-it", "thinkingmachines/Inkling-2-Mini")
 
 # The blind reader answers without the image. DECISIONS/0053 chose the first
-# verifier's model for it: the same model, a different job (carried over by 0073).
-BLIND_MODEL = "kilo/meta/muse-ember-1.1:free"
+# verifier's model for it: the same model, a different job (carried over by 0074).
+BLIND_MODEL = VERIFIERS[0]
+
+# Per-model settings for a served model (0074). Inkling 2 Mini always reasons: its
+# effort is set as low as it goes, its budget leaves room for the reasoning, and the
+# answer is what follows its content marker.
+SERVED_SETTINGS: dict[str, dict] = {
+    "thinkingmachines/Inkling-2-Mini": {
+        "chat_template_kwargs": {"reasoning_effort": "none"},
+        "answer_marker": "<|content_text|>",
+        "max_tokens": 3072,
+    },
+}
 
 
 def judge_verdict(raw: str) -> tuple[str, str]:
