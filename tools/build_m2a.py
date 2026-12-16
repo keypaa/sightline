@@ -284,6 +284,54 @@ def cmd_annotate(args: argparse.Namespace) -> int:
     return 0
 
 
+def _recount(rows: list[dict], eligible: dict, assigned: dict, seed: int) -> tuple[list, dict]:
+    from sightline.m2a.coco_counts import coco_id, count_turn, replace_count_turns
+
+    out, stats = [], {"replaced": 0, "count_turns_dropped_only": 0, "left_empty": 0}
+    for row in rows:
+        image = coco_id(row["file_name"])
+        turn = count_turn(image, eligible.get(image, {}), assigned.get(image), seed)
+        new = replace_count_turns(row, turn)
+        if new is None:
+            stats["left_empty"] += 1
+            continue
+        stats["replaced"] += int("count_turn" in new)
+        stats["count_turns_dropped_only"] += int(
+            "count_turn" not in new and len(new["messages"]) < len(row["messages"])
+        )
+        out.append(new)
+    return out, stats
+
+
+def _eligible_with_count_turns(tables: dict, instances: Path) -> dict:
+    from sightline.m2a.coco_counts import coco_id, eligible_counts, has_count_turn, index_instances
+
+    rows = {coco_id(r["file_name"]): r for part in tables.values() for r in part}
+    index = index_instances(json.loads(instances.read_text()), set(rows))
+    eligible = {image: eligible_counts(index.get(image, [])) for image in rows}
+    return {i: e for i, e in eligible.items() if e and has_count_turn(rows[i])}
+
+
+def cmd_coco_counts(args: argparse.Namespace) -> int:
+    """Replace annotator count turns with balanced COCO instance counts (DECISIONS/0076).
+
+    One assignment covers every file, so an image gets the same turn in the corpus
+    and in its split.
+    """
+
+    from sightline.m2a.coco_counts import assign_counts
+
+    tables = {name: read_jsonl(args.root / name) for name in args.files}
+    eligible = _eligible_with_count_turns(tables, Path(args.instances))
+    assigned = assign_counts(eligible, args.seed)
+    print(f"[coco-counts] eligible images={len(eligible)} assigned={len(assigned)}", flush=True)
+    for name, rows in tables.items():
+        out, stats = _recount(rows, eligible, assigned, args.seed)
+        write_jsonl(args.root / name.replace(".jsonl", f"{args.suffix}.jsonl"), out)
+        report(f"coco-counts {name}", len(rows), len(out), len(rows) - len(out), **stats)
+    return 0
+
+
 def cmd_corpus_manifest(args: argparse.Namespace) -> int:
     from sightline.m2a.corpus_manifest import build
 
@@ -395,6 +443,13 @@ def main() -> int:
     p = sub.add_parser("manifest")
     p.add_argument("--seed", type=int, default=0)
     p.set_defaults(func=cmd_manifest)
+
+    p = sub.add_parser("coco-counts", help="count turns from COCO instance labels (0076)")
+    p.add_argument("--instances", required=True, help="COCO instances_train2017.json")
+    p.add_argument("--files", nargs="+", default=["conversations.jsonl"])
+    p.add_argument("--suffix", default="_coco")
+    p.add_argument("--seed", type=int, default=0)
+    p.set_defaults(func=cmd_coco_counts)
 
     p = sub.add_parser("corpus-manifest", help="manifest over every corpus layer")
     p.set_defaults(func=cmd_corpus_manifest)
