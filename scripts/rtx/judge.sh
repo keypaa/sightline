@@ -20,9 +20,6 @@ BRANCH="${BRANCH:-phase7-m2a}"
 MODELS="${MODELS:-google/gemma-4-26B-A4B-it thinkingmachines/Inkling-2-Mini}"
 BLIND="${BLIND:-google/gemma-4-26B-A4B-it}"
 PORT="${PORT:-8000}"
-if [ "${SMOKE:-0}" = 1 ]; then SAMPLE=5 OUT="${OUT:-box_smoke}"; else SAMPLE=500 OUT="${OUT:-box}"; fi
-IN="${IN:-}"
-SRC="m2a_grounding${IN:+/$IN}"   # where the claims live, in the bucket and here
 
 # 1. Update this script from the bucket, and rerun the new copy if it changed.
 mkdir -p rtx
@@ -31,6 +28,12 @@ if [ -z "${JUDGE_UPDATED:-}" ] && ! cmp -s "$0" rtx/judge.sh; then
   echo "judge.sh changed in the bucket: running the new copy"
   JUDGE_UPDATED=1 exec bash rtx/judge.sh "$@"
 fi
+# Settings are read only after the update: an older copy that set OUT itself would
+# hand that value to the new copy (2026-12-16: IN=coco OUT=box_coco wrote into box/).
+if [ "${SMOKE:-0}" = 1 ]; then SAMPLE=5 OUT="${OUT:-box_smoke}"; else SAMPLE=500 OUT="${OUT:-box}"; fi
+IN="${IN:-}"
+SRC="m2a_grounding${IN:+/$IN}"   # where the claims live, in the bucket and here
+echo "claims from $SRC, output to m2a_grounding/$OUT, $SAMPLE + $SAMPLE claims"
 ROOT=$(pwd)
 
 # 2. The code: sightline at $BRANCH, and vLLM in its own venv (out of the project).
