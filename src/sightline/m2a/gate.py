@@ -36,6 +36,27 @@ def human_agreement(decisions: list[dict[str, Any]]) -> float | None:
     return sum(1 for d in decisions if d.get("decision") == REVIEW_RIGHT) / len(decisions)
 
 
+def stratified_agreement(
+    decisions: list[dict[str, Any]], strata: dict[str, str | None], weights: dict[str, float]
+) -> float | None:
+    """Human agreement weighted by each stratum's share of the gate sample (DECISIONS/0081).
+
+    The review oversamples verifier disagreement on purpose, so the raw share of
+    right calls understates agreement on the sample the gate measured. Strata with
+    no reviewed claim are left out and the remaining weights renormalised.
+    """
+
+    calls: dict[str, list[bool]] = {}
+    for d in decisions:
+        stratum = strata.get(d.get("claim_id"))
+        if stratum in weights:
+            calls.setdefault(stratum, []).append(d.get("decision") == REVIEW_RIGHT)
+    total = sum(weights[s] for s in calls)
+    if not total:
+        return None
+    return sum(weights[s] * sum(c) / len(c) for s, c in calls.items()) / total
+
+
 def summarise(results: list[ClaimResult]) -> dict[str, Any]:
     """Report contradiction, can't-tell and per-type rates, with the gate's upper bound.
 

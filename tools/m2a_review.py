@@ -134,9 +134,9 @@ def _card_verdict(row: dict[str, Any]) -> str:
 
 
 def _image_html(row: dict[str, Any], images_dir: Path) -> str:
+    # No fallback on image_id: it is the corpus row id, not the COCO file name, so a
+    # guessed path would show some other photo (found 2026-12-16).
     image_path = row.get("path")
-    if not image_path and row.get("image_id") is not None:
-        image_path = str(images_dir / f"{int(row['image_id']):012d}.jpg")
     candidate = Path(image_path) if image_path else None
     if candidate is not None and not candidate.is_absolute():
         candidate = (PROJECT_ROOT / candidate).resolve()
@@ -151,6 +151,8 @@ def _card_html(row: dict[str, Any], images_dir: Path) -> str:
     claim_id = row.get("claim_id") or ""
     planted = '<span class="tag tag-planted">planted</span>' if row["planted"] else ""
     card_verdict = _card_verdict(row)
+    # DECISIONS/0081: the reviewer judges the gate's verdict, not each verifier.
+    gate = "false" if row["contradicted"] else "true"
     return f"""<article class="card" data-id="{image_id}" data-turn="{turn}"
      data-claim-id="{claim_id}" data-verdict="{card_verdict}">
   <div class="image">{_image_html(row, images_dir)}</div>
@@ -162,10 +164,12 @@ def _card_html(row: dict[str, Any], images_dir: Path) -> str:
     </div>
     <p class="claim">{row["claim"]}</p>
     {_verdict_html(row["verdicts"])}
+    <p class="gate">Gate verdict: <strong>{gate}</strong>
+      <span class="muted">(false if either verifier says false)</span></p>
     <div class="decision">
       <span class="prompt">Your call</span>
-      <button class="agree" data-claim-id="{claim_id}">Verifiers right</button>
-      <button class="wrong" data-claim-id="{claim_id}">Verifiers wrong</button>
+      <button class="agree" data-claim-id="{claim_id}">Gate right</button>
+      <button class="wrong" data-claim-id="{claim_id}">Gate wrong</button>
     </div>
   </div>
 </article>"""
@@ -188,6 +192,15 @@ def render(rows: list[dict[str, Any]], out: Path, images_dir: Path, title: str) 
         + tail,
         encoding="utf-8",
     )
+
+
+def fill_image_paths(rows: list[dict[str, Any]], claims_path: Path) -> list[dict[str, Any]]:
+    """Take each card's image path from the claims file: verdict rows may not carry one."""
+
+    if not Path(claims_path).exists():
+        return rows
+    paths = {r.get("claim_id"): r.get("image_path") for r in read_jsonl(claims_path)}
+    return [{**row, "path": row.get("path") or paths.get(row["claim_id"])} for row in rows]
 
 
 def _claim_ids_by_pair(claims_path: Path | None) -> dict[tuple, str]:
@@ -283,7 +296,7 @@ def main() -> int:
     if not rows:
         print(f"[review] no verdict rows in {args.verdicts}", flush=True)
         return 1
-    selected = stratify(rows, args.sample, args.seed)
+    selected = fill_image_paths(stratify(rows, args.sample, args.seed), args.claims)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     render(selected, args.out, args.images_dir, args.title)
     print(f"[review] {len(selected)} of {len(rows)} claims -> {args.out}")

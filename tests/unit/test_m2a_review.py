@@ -310,3 +310,50 @@ def test_strata_follow_0049_disagreement_and_both_agreements():
     )
     picked = {r["claim_id"] for r in stratify(rows, 3, seed=0)}
     assert picked == {"c1", "c2", "c3"}
+
+
+def test_a_card_shows_the_gate_verdict_and_asks_about_it(tmp_path: Path):
+    """DECISIONS/0081: a click judges the gate's verdict, false if either verifier says false."""
+
+    rows = _verdict_rows(result(1, "Two (dogs)", ["true", "false"]) + result(2, "Red", ["true"]))
+    out = tmp_path / "review.html"
+    render(rows, out, tmp_path, "t")
+    html = out.read_text()
+    assert html.count("Gate right") == 2 and html.count("Gate wrong") == 2
+    first, second = html.split('data-claim-id="c2"')[0], html.split('data-claim-id="c2"')[1]
+    assert "Gate verdict: <strong>false</strong>" in first
+    assert "Gate verdict: <strong>true</strong>" in second
+
+
+def test_stratified_agreement_weights_each_stratum_by_its_share():
+    from sightline.m2a.gate import REVIEW_RIGHT, REVIEW_WRONG, stratified_agreement
+
+    decisions = [
+        {"claim_id": "a", "decision": REVIEW_RIGHT},
+        {"claim_id": "b", "decision": REVIEW_WRONG},
+        {"claim_id": "c", "decision": REVIEW_RIGHT},
+    ]
+    strata = {"a": "disagree", "b": "disagree", "c": "agree_true"}
+    # disagree is half right and 10% of claims; agree_true is all right and 90%.
+    weights = {"disagree": 0.1, "agree_true": 0.9, "agree_false": 0.5}
+    # agree_false has no reviewed item: left out, the rest renormalised over 1.0.
+    assert abs(stratified_agreement(decisions, strata, weights) - (0.1 * 0.5 + 0.9) / 1.0) < 1e-12
+    assert stratified_agreement([], strata, weights) is None
+
+
+def test_a_row_id_is_never_read_as_a_coco_file_name(tmp_path: Path):
+    """image_id is the corpus row id: 000000000001.jpg would be some other photo."""
+
+    (tmp_path / "000000000001.jpg").write_bytes(b"x")
+    out = tmp_path / "review.html"
+    render(_verdict_rows(result(1, "Red (car)", ["true"])), out, tmp_path, "t")
+    assert "image not found" in out.read_text()
+
+
+def test_image_paths_come_from_the_claims_file(tmp_path: Path):
+    from tools.m2a_review import fill_image_paths
+
+    claims = tmp_path / "claims.jsonl"
+    claims.write_text(json.dumps({"claim_id": "c1", "image_path": "a/000000506045.jpg"}) + "\n")
+    rows = fill_image_paths(_verdict_rows(result(1, "Red (car)", ["true"])), claims)
+    assert rows[0]["path"] == "a/000000506045.jpg"
