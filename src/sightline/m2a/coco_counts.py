@@ -2,7 +2,7 @@
 
 The annotator miscounted a third of the count claims the verifiers judged (0075), so
 count answers come from COCO's own labels. A category is only counted when the
-count is unambiguous: 1-5 instances, none crowd-labelled, none smaller than COCO's
+count is unambiguous: 1-3 instances (0079), none crowd-labelled, none smaller than COCO's
 "small" class. Every other turn stays as the annotator wrote it.
 """
 
@@ -14,8 +14,8 @@ from typing import Any
 from sightline.m2a.claims import classify_claim
 
 SOURCE = "coco_instances_train2017"
-DECISION = "0076"
-MAX_COUNT = 5
+DECISION = "0079"
+MAX_COUNT = 3  # DECISIONS/0079: the verifiers and COCO disagree on 4-5
 MIN_AREA = 32 * 32  # COCO's "small" object threshold, in pixels
 
 TEMPLATES = (
@@ -111,7 +111,7 @@ def _fill(offering: dict[int, list[int]], per_count: int, seed: int) -> dict[int
 
 
 def assign_counts(eligible_by_image: dict[int, dict[str, int]], seed: int = 0) -> dict[int, int]:
-    """Pick which images get a count turn, and its answer, so every answer 1-5 is equally common.
+    """Pick which images get a count turn, and its answer, so every answer 1-3 is equally common.
 
     Text alone must score at chance on the count question (AGENTS.md), and COCO's
     eligible counts are mostly 1, so the most common answers are capped at the rarest.

@@ -14,6 +14,7 @@
 #   MODELS=...  the verifiers to run (default: both, in order)
 #   IN=coco     read claims from m2a_grounding/coco/ (DECISIONS/0076); default m2a_grounding/
 #   OUT=...     output folder under m2a_grounding/ (default box, or box_smoke with SMOKE=1)
+#   SAMPLE_SEED the sample draw (default 0, as in 0052; 1 for the cap-3 gate, 0079)
 set -euo pipefail
 B=hf://buckets/keypa/sightline-runs
 BRANCH="${BRANCH:-phase7-m2a}"
@@ -32,8 +33,9 @@ fi
 # hand that value to the new copy (2026-12-16: IN=coco OUT=box_coco wrote into box/).
 if [ "${SMOKE:-0}" = 1 ]; then SAMPLE=5 OUT="${OUT:-box_smoke}"; else SAMPLE=500 OUT="${OUT:-box}"; fi
 IN="${IN:-}"
+SAMPLE_SEED="${SAMPLE_SEED:-0}"
 SRC="m2a_grounding${IN:+/$IN}"   # where the claims live, in the bucket and here
-echo "claims from $SRC, output to m2a_grounding/$OUT, $SAMPLE + $SAMPLE claims"
+echo "claims from $SRC, output to m2a_grounding/$OUT, $SAMPLE + $SAMPLE claims, sample seed $SAMPLE_SEED"
 ROOT=$(pwd)
 
 # 2. The code: sightline at $BRANCH, and vLLM in its own venv (out of the project).
@@ -92,7 +94,7 @@ serve() {
   return 1
 }
 verify() { PYTHONPATH=src uv run python -m sightline.m2a.verify "$@" \
-    --base-url "http://localhost:$PORT/v1" --sample "$SAMPLE" --sample-seed 0 --timeout 900; }
+    --base-url "http://localhost:$PORT/v1" --sample "$SAMPLE" --sample-seed "$SAMPLE_SEED" --timeout 900; }
 
 for m in $MODELS; do
   echo "=== $m  $(date)"

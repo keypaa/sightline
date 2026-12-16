@@ -31,9 +31,10 @@ def _row(*pairs):
     return {"file_name": "000000506045.jpg", "messages": messages}
 
 
-def test_eligible_counts_keeps_one_to_five_large_uncrowded_instances():
-    anns = [_ann("dog")] * 2 + [_ann("cat")] * 5 + [_ann("car")] * 6
-    assert eligible_counts(anns) == {"dog": 2, "cat": 5}
+def test_eligible_counts_keeps_one_to_three_large_uncrowded_instances():
+    # DECISIONS/0079: four or more instances are not counted.
+    anns = [_ann("dog")] * 2 + [_ann("cat")] * 3 + [_ann("car")] * 4
+    assert eligible_counts(anns) == {"dog": 2, "cat": 3}
 
 
 def test_a_crowd_or_small_instance_makes_the_category_ineligible():
@@ -54,7 +55,7 @@ def test_coco_id_comes_from_the_file_name():
 
 
 def test_number_words_are_capitalised_sentences():
-    assert [number_word(n) for n in (1, 3, 5)] == ["One.", "Three.", "Five."]
+    assert [number_word(n) for n in (1, 2, 3)] == ["One.", "Two.", "Three."]
 
 
 def test_count_turn_is_deterministic_and_reads_as_a_count():
@@ -65,7 +66,7 @@ def test_count_turn_is_deterministic_and_reads_as_a_count():
     assert meta["category"] in ("dog", "cat") and meta["n"] == 2
     assert question == TEMPLATES[meta["template"]].format(plural=PLURALS[meta["category"]])
     assert answer == "Two."
-    assert meta["source"] == "coco_instances_train2017" and meta["decision"] == "0076"
+    assert meta["source"] == "coco_instances_train2017" and meta["decision"] == "0079"
     assert classify_claim(question, answer) == "count"
 
 
@@ -74,15 +75,15 @@ def test_count_turn_is_none_without_an_assignment():
 
 
 def test_assign_counts_balances_the_answers():
-    # 1 is offered by every image, 5 by only two: each answer gets two images.
+    # 1 is offered by every image, 3 by only two: each answer gets two images.
     eligible = {i: {"person": 1} for i in range(20)}
-    for i in range(10):
-        eligible[i]["dog"] = 2 + i % 4
-    eligible[0]["cat"] = 5
-    eligible[1]["cat"] = 5
+    for i in range(6):
+        eligible[i]["dog"] = 2
+    eligible[0]["cat"] = 3
+    eligible[1]["cat"] = 3
     picked = assign_counts(eligible, seed=0)
-    per_answer = {n: sum(1 for v in picked.values() if v == n) for n in range(1, 6)}
-    assert per_answer == {n: 2 for n in range(1, 6)}
+    per_answer = {n: sum(1 for v in picked.values() if v == n) for n in range(1, 4)}
+    assert per_answer == {n: 2 for n in range(1, 4)}
     assert all(n in eligible[image].values() for image, n in picked.items())
     assert picked == assign_counts(eligible, seed=0)
 
