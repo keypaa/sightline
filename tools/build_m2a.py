@@ -127,11 +127,16 @@ def cmd_fetch(args: argparse.Namespace) -> int:
 
 
 def _get(url: str) -> bytes:
-    import requests
+    """Fetch one URL with the standard library: `requests` is not a project dependency.
 
-    response = requests.get(url, timeout=120)
-    response.raise_for_status()
-    return response.content
+    A failure raises an OSError (URLError, HTTPError), which staging records as a
+    failed image instead of crashing the stage.
+    """
+
+    import urllib.request
+
+    with urllib.request.urlopen(url, timeout=120) as response:
+        return response.read()
 
 
 def _annotation_queue(args: argparse.Namespace) -> tuple[list, list, list, list]:

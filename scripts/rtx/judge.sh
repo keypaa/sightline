@@ -46,6 +46,7 @@ else
   uv pip install -q -p "$V" --override "$ROOT/.tf-override.txt" "transformers>=5.26"
 fi
 cd sightline
+unset VIRTUAL_ENV   # uv runs the project's own .venv
 uv sync -q
 
 # 3. The claims, and the images they point at (checked against their SHA-256).
