@@ -23,9 +23,9 @@
     "dtype": "bfloat16",
     "attn_backend": "eager",
     "canvas": 448,
-    "hub_repo": null,
-    "hub_revision": null,
-    "sha256": null
+    "hub_repo": "keypa/MoonViT-3D-K2.6-7eb5002f",
+    "hub_revision": "6e7ab72afe4d8bd00ecbb18522b4a22eb371fe31",
+    "sha256": "ca1eeae268857ad13b2212d7781e5aa38fe13987a4a43c808b6487694bde4132"
   },
   "projector": {
     "name": "mlp2",
@@ -38,7 +38,7 @@
     "root": "experiments/m2a_iter20k",
     "images_dir": "artifacts/m2a_images",
     "features_dir": "artifacts/features",
-    "split": "train",
+    "split": "train_cap3",
     "limit": null
   },
   "training": {
@@ -53,15 +53,20 @@
       0.95
     ],
     "grad_clip": 1.0,
-    "max_steps": 500,
+    "max_steps": 1500,
     "autocast": "bfloat16",
     "speed": [],
     "trim_logits": true,
     "track_grad_norm": false,
     "progress_every": 10,
     "log_every": 0,
-    "save_every": 200,
-    "sweep_lrs": []
+    "save_every": 250,
+    "sweep_lrs": [
+      1e-05,
+      3e-05,
+      0.0001,
+      0.0003
+    ]
   },
   "eval": {
     "split": "test",

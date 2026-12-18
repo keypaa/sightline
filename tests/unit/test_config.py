@@ -124,3 +124,16 @@ def test_g0_config_is_the_m1_recipe_on_the_overfit_set() -> None:
     assert (g0["run_name"], g0["data"]["name"]) == ("g0", "g0_synthetic")
     assert (g0["training"]["max_steps"], g0["training"]["global_batch"]) == (500, 32)
     assert g0["training"]["lr"] == m1["training"]["lr"] == 3e-5
+
+
+def test_m2a_config_trains_on_the_gated_corpus_with_a_pinned_k26() -> None:
+    """DECISIONS/0083: the cap-3 split (0082), and K2.6 fetched from its hub copy (0029)."""
+
+    cfg = load_config(ROOT / "configs" / "m2a_qwen3-4b_k26.json")
+    assert cfg.data.split == "train_cap3"
+    assert cfg.tower.hub_repo == "keypa/MoonViT-3D-K2.6-7eb5002f"
+    assert cfg.tower.hub_revision == "6e7ab72afe4d8bd00ecbb18522b4a22eb371fe31"
+    assert cfg.tower.sha256 == "ca1eeae268857ad13b2212d7781e5aa38fe13987a4a43c808b6487694bde4132"
+    assert cfg.training.sweep_lrs == (1e-5, 3e-5, 1e-4, 3e-4)
+    t = cfg.training
+    assert (t.save_every, t.global_batch, t.max_steps, t.speed) == (250, 32, 1500, ())
