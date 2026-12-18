@@ -15,6 +15,7 @@
 #   STAGE=train LR=3e-5  the full run at the chosen LR; resumes from the bucket's checkpoint
 #   STAGE=g2 [SEED=0] [G2_LIMIT=24]  G2 on BLINK (DECISIONS/0086); G2_LIMIT is a smoke run
 #   STAGE=indist [SEED=0]             the 0088 check on the test split's count and colour turns
+#   STAGE=diag                        the 0090 overfit (32 conversations) and its diagnostics
 set -euo pipefail
 B=hf://buckets/keypa/sightline-runs
 
@@ -26,7 +27,7 @@ if [ -z "${TRAIN_UPDATED:-}" ] && ! cmp -s "$0" rtx/train.sh; then
   TRAIN_UPDATED=1 exec bash rtx/train.sh "$@"
 fi
 # Settings are read only after the update (the lesson of 0078 and 0080).
-STAGE="${STAGE:?set STAGE=smoke, sweep, train, g2 or indist}"
+STAGE="${STAGE:?set STAGE=smoke, sweep, train, g2, indist or diag}"
 BRANCH="${BRANCH:-phase7-m2a}"
 CONFIG=configs/m2a_qwen3-4b_k26.json
 OUT="$B/m2a_train"
@@ -34,6 +35,8 @@ case "$STAGE" in
   smoke) ARGS=(--mode probe --set data.limit=64) ;;
   sweep) ARGS=(--mode sweep --set training.max_steps=200) ;;
   g2) ARGS=(--set "training.seed=${SEED:-0}") ;;
+  diag) ARGS=(--set run_name=m2a_overfit32 --set data.limit=32 --set training.lr=3e-5
+              --set training.max_steps=500 --set training.save_every=500) ;;
   indist) ARGS=(--set "training.seed=${SEED:-0}" --instrument coco_test) ;;
   train) ARGS=(--set "training.lr=${LR:?set LR to the LR the sweep chose, recorded in 0084}") ;;
   *) echo "unknown STAGE=$STAGE"; exit 1 ;;
@@ -62,9 +65,18 @@ PYTHONPATH=src uv run python tools/build_m2a.py stage-images \
 push() {
   hf buckets sync experiments/m2a "$OUT/experiments" --quiet || true
   hf buckets sync artifacts/m2a "$OUT/artifacts" --quiet || true
+  if [ "$STAGE" = diag ]; then
+    mkdir -p experiments/m2a_overfit32 artifacts/m2a_overfit32
+    hf buckets sync experiments/m2a_overfit32 "$OUT/overfit32/experiments" --quiet || true
+    hf buckets sync artifacts/m2a_overfit32 "$OUT/overfit32/artifacts" --quiet || true
+  fi
 }
 if [ "$STAGE" = train ] || [ "$STAGE" = g2 ] || [ "$STAGE" = indist ]; then
   hf buckets sync "$OUT/artifacts" artifacts/m2a --quiet || true   # an earlier checkpoint
+fi
+if [ "$STAGE" = diag ]; then
+  mkdir -p artifacts/m2a_overfit32
+  hf buckets sync "$OUT/overfit32/artifacts" artifacts/m2a_overfit32 --quiet || true
 fi
 if [ "$STAGE" = train ]; then
   if [ -f artifacts/m2a/seed0/projector.pt ]; then ARGS=(--mode resume "${ARGS[@]}"); else ARGS=(--mode train "${ARGS[@]}"); fi
@@ -76,12 +88,17 @@ LOG="experiments/m2a/logs/${STAGE}_$(date -u +%Y%m%dT%H%M%SZ).log"
 mkdir -p "$(dirname "$LOG")"
 STATUS=0
 echo "=== ${STAGE} ${ARGS[*]}  $(date)"
-if [ "$STAGE" = g2 ] || [ "$STAGE" = indist ]; then
-  RUN=(tools/g2_blink.py "$CONFIG" "${ARGS[@]}" ${G2_LIMIT:+--limit "$G2_LIMIT"})
+if [ "$STAGE" = diag ]; then
+  if [ ! -f artifacts/m2a_overfit32/seed0/projector.pt ]; then
+    PYTHONPATH=src uv run python tools/train.py "$CONFIG" --mode train "${ARGS[@]}" 2>&1 | tee "$LOG" || STATUS=$?
+    push
+  fi
+  [ "$STATUS" = 0 ] && { PYTHONPATH=src uv run python tools/diagnose_overfit.py "$CONFIG" "${ARGS[@]}" 2>&1 | tee -a "$LOG" || STATUS=$?; }
+elif [ "$STAGE" = g2 ] || [ "$STAGE" = indist ]; then
+  PYTHONPATH=src uv run python tools/g2_blink.py "$CONFIG" "${ARGS[@]}" ${G2_LIMIT:+--limit "$G2_LIMIT"} 2>&1 | tee "$LOG" || STATUS=$?
 else
-  RUN=(tools/train.py "$CONFIG" "${ARGS[@]}")
+  PYTHONPATH=src uv run python tools/train.py "$CONFIG" "${ARGS[@]}" 2>&1 | tee "$LOG" || STATUS=$?
 fi
-PYTHONPATH=src uv run python "${RUN[@]}" 2>&1 | tee "$LOG" || STATUS=$?
 push
 echo "done $(date), exit $STATUS"
 exit "$STATUS"
