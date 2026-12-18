@@ -10,6 +10,10 @@ paired bootstrap of image minus the best control has a lower bound above 0. The
 held-out answer loss on ``split_val_cap3`` (image and blank) is reported, not gated.
 Outputs: experiments/<run_name>/g2/seed<N>/ (run.json, metrics.jsonl, items.jsonl,
 summary.json). Exits 0 only on a pass.
+
+``--instrument coco_test`` runs the same scoring on the count and colour turns of the
+cap-3 test split instead (DECISIONS/0088): a diagnostic per set, with the bootstrap
+resampling conversations, written to g2_indist/seed<N>/. It has no pass flag.
 """
 
 from __future__ import annotations
@@ -24,10 +28,10 @@ from PIL import Image
 
 from sightline.backbone import splice
 from sightline.config import Config, load_config
-from sightline.data.conversations import conversation_session
+from sightline.data.conversations import conversation_session, load_split
 from sightline.freezing import assert_frozen, freeze, parameter_hashes
 from sightline.likelihood import CONDITIONS, answer_logprob, g2_report, predict
-from sightline.m2a import blink
+from sightline.m2a import blink, indist
 from sightline.m2a.benchmarks import PINS
 from sightline.objective import answer_only_loss
 from sightline.projector import build_projector
@@ -37,6 +41,7 @@ from sightline.vision import load_tower
 
 PARTNER_SEED = 0
 VAL_SPLIT = "val_cap3"
+TEST_SPLIT = "test_cap3"
 
 
 def say(text: str) -> None:
@@ -113,7 +118,7 @@ def score_item(m: Models, item, embeds: dict) -> dict:
         c: [answer_logprob(m.reader.model, m.reader.embedding, embeds[c], a) for a in answers]
         for c in CONDITIONS
     }
-    return {
+    row = {
         "id": item.id,
         "task": item.task,
         "n_choices": len(item.choices),
@@ -121,16 +126,18 @@ def score_item(m: Models, item, embeds: dict) -> dict:
         "scores": scores,
         "correct": {c: predict(s) == item.answer for c, s in scores.items()},
     }
+    if hasattr(item, "group"):
+        row["group"] = item.group
+    return row
 
 
-def score_blink(m: Models, items: list, canvas: int) -> list[dict]:
+def score_items(m: Models, items: list, canvas: int, partners: dict[int, int]) -> list[dict]:
     started = time.perf_counter()
     features = {
         "own": torch.cat([m.tower.encode([item.image()]).cpu() for item in items]),
         "blank": m.tower.encode([Image.new("RGB", (canvas, canvas), (255, 255, 255))]).cpu(),
     }
-    say(f"encoded {len(items)} BLINK images in {time.perf_counter() - started:.0f} s")
-    partners = blink.partners(items, PARTNER_SEED)
+    say(f"encoded {len(items)} images in {time.perf_counter() - started:.0f} s")
     rows = []
     for i, item in enumerate(items):
         rows.append(score_item(m, item, condition_embeds(m, item, features, partners[i], i)))
@@ -178,24 +185,52 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--set", action="append", default=[], metavar="KEY=VALUE")
     parser.add_argument("--blink-dir", default="artifacts/benchmarks/BLINK")
     parser.add_argument("--limit", type=int, default=None, help="smoke run: no verdict")
+    parser.add_argument("--instrument", choices=("blink", "coco_test"), default="blink")
     return parser.parse_args()
+
+
+def run_blink(m: Models, args, cfg: Config) -> tuple[dict, list[dict]]:
+    """G2 proper (0086): BLINK, one pooled report with the pass flag, and the held-out loss."""
+
+    items = take(blink.load_items(fetch_blink(Path(args.blink_dir))), args.limit)
+    rows = score_items(m, items, cfg.tower.canvas, blink.partners(items, PARTNER_SEED))
+    report = g2_report(rows)
+    val_cfg = load_config(args.config, [*args.set, f"data.split={VAL_SPLIT}"])
+    report["held_out_loss"] = held_out_loss(m, val_cfg, cfg.tower.canvas, args.limit)
+    say(json.dumps({k: report[k] for k in ("n", "accuracy", "best_control", "difference")}))
+    say(json.dumps(report["held_out_loss"]))
+    return report, rows
+
+
+def run_coco_test(m: Models, args, cfg: Config) -> tuple[dict, list[dict]]:
+    """The 0088 diagnostic: one report per set, bootstrapped by conversation."""
+
+    conversations = load_split(cfg.data, TEST_SPLIT)
+    items = take(indist.count_items(conversations) + indist.colour_items(conversations), args.limit)
+    rows = score_items(m, items, cfg.tower.canvas, indist.partners(items, PARTNER_SEED))
+    report = {task: g2_report([r for r in rows if r["task"] == task]) for task in indist.SETS}
+    for task, part in report.items():
+        keys = ("n", "accuracy", "best_control", "difference")
+        say(json.dumps({"set": task, **{k: part[k] for k in keys}}))
+    report["g2_pass"] = None
+    return report, rows
+
+
+INSTRUMENTS = {"blink": ("g2", run_blink), "coco_test": ("g2_indist", run_coco_test)}
 
 
 def main() -> int:
     args = parse_args()
     cfg = load_config(args.config, args.set)
-    val_cfg = load_config(args.config, [*args.set, f"data.split={VAL_SPLIT}"])
-    root = cfg.experiment_dir.parent / "g2" / f"seed{cfg.training.seed}"
+    folder, run = INSTRUMENTS[args.instrument]
+    root = cfg.experiment_dir.parent / folder / f"seed{cfg.training.seed}"
     root.mkdir(parents=True, exist_ok=True)
     started = time.perf_counter()
     m = Models(cfg)
     say(f"projector from {cfg.checkpoint}, step {m.step}")
-    record = RunRecord(root, config=cfg, runtime={"projector_step": m.step}, outcome="G2 BLINK")
+    record = RunRecord(root, config=cfg, runtime={"projector_step": m.step}, outcome=folder)
     record.write()
-    items = take(blink.load_items(fetch_blink(Path(args.blink_dir))), args.limit)
-    rows = score_blink(m, items, cfg.tower.canvas)
-    report = g2_report(rows)
-    report["held_out_loss"] = held_out_loss(m, val_cfg, cfg.tower.canvas, args.limit)
+    report, rows = run(m, args, cfg)
     report["smoke"] = bool(args.limit)
     write_jsonl(root / "items.jsonl", rows)
     (root / "summary.json").write_text(json.dumps(report, indent=2) + "\n")
@@ -203,13 +238,7 @@ def main() -> int:
     record.gpu_hours = round((time.perf_counter() - started) / 3600, 4)
     record.write()
     record.append_metric({"event": "frozen_hash", "ok": True, "n_tensors": len(m.frozen)})
-    record.append_metric({"event": "g2_blink", "seed": cfg.training.seed, **report})
-    say(
-        json.dumps(
-            {k: report[k] for k in ("n", "accuracy", "best_control", "difference", "g2_pass")}
-        )
-    )
-    say(json.dumps(report["held_out_loss"]))
+    record.append_metric({"event": folder, "seed": cfg.training.seed, **report})
     return 0 if report["g2_pass"] and not args.limit else 1
 
 

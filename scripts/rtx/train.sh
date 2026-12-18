@@ -14,6 +14,7 @@
 #   STAGE=sweep          the 0083 LR sweep, 200 steps per LR
 #   STAGE=train LR=3e-5  the full run at the chosen LR; resumes from the bucket's checkpoint
 #   STAGE=g2 [SEED=0] [G2_LIMIT=24]  G2 on BLINK (DECISIONS/0086); G2_LIMIT is a smoke run
+#   STAGE=indist [SEED=0]             the 0088 check on the test split's count and colour turns
 set -euo pipefail
 B=hf://buckets/keypa/sightline-runs
 
@@ -25,7 +26,7 @@ if [ -z "${TRAIN_UPDATED:-}" ] && ! cmp -s "$0" rtx/train.sh; then
   TRAIN_UPDATED=1 exec bash rtx/train.sh "$@"
 fi
 # Settings are read only after the update (the lesson of 0078 and 0080).
-STAGE="${STAGE:?set STAGE=smoke, sweep, train or g2}"
+STAGE="${STAGE:?set STAGE=smoke, sweep, train, g2 or indist}"
 BRANCH="${BRANCH:-phase7-m2a}"
 CONFIG=configs/m2a_qwen3-4b_k26.json
 OUT="$B/m2a_train"
@@ -33,6 +34,7 @@ case "$STAGE" in
   smoke) ARGS=(--mode probe --set data.limit=64) ;;
   sweep) ARGS=(--mode sweep --set training.max_steps=200) ;;
   g2) ARGS=(--set "training.seed=${SEED:-0}") ;;
+  indist) ARGS=(--set "training.seed=${SEED:-0}" --instrument coco_test) ;;
   train) ARGS=(--set "training.lr=${LR:?set LR to the LR the sweep chose, recorded in 0084}") ;;
   *) echo "unknown STAGE=$STAGE"; exit 1 ;;
 esac
@@ -52,7 +54,7 @@ mkdir -p experiments/m2a_iter20k experiments/m2a artifacts/m2a
 for s in train val test; do
   hf buckets cp "$B/m2a_iter20k/split_${s}_cap3.jsonl" "experiments/m2a_iter20k/split_${s}_cap3.jsonl"
 done
-MANIFEST=train; [ "$STAGE" = g2 ] && MANIFEST=val   # G2's held-out loss reads val_cap3
+case "$STAGE" in g2) MANIFEST=val ;; indist) MANIFEST=test ;; *) MANIFEST=train ;; esac
 PYTHONPATH=src uv run python tools/build_m2a.py stage-images \
     --manifest "experiments/m2a_iter20k/split_${MANIFEST}_cap3.jsonl" --workers 32
 
@@ -61,7 +63,7 @@ push() {
   hf buckets sync experiments/m2a "$OUT/experiments" --quiet || true
   hf buckets sync artifacts/m2a "$OUT/artifacts" --quiet || true
 }
-if [ "$STAGE" = train ] || [ "$STAGE" = g2 ]; then
+if [ "$STAGE" = train ] || [ "$STAGE" = g2 ] || [ "$STAGE" = indist ]; then
   hf buckets sync "$OUT/artifacts" artifacts/m2a --quiet || true   # an earlier checkpoint
 fi
 if [ "$STAGE" = train ]; then
@@ -74,7 +76,7 @@ LOG="experiments/m2a/logs/${STAGE}_$(date -u +%Y%m%dT%H%M%SZ).log"
 mkdir -p "$(dirname "$LOG")"
 STATUS=0
 echo "=== ${STAGE} ${ARGS[*]}  $(date)"
-if [ "$STAGE" = g2 ]; then
+if [ "$STAGE" = g2 ] || [ "$STAGE" = indist ]; then
   RUN=(tools/g2_blink.py "$CONFIG" "${ARGS[@]}" ${G2_LIMIT:+--limit "$G2_LIMIT"})
 else
   RUN=(tools/train.py "$CONFIG" "${ARGS[@]}")

@@ -65,7 +65,10 @@ def g2_report(rows: list[dict], *, n_boot: int = 10000, seed: int = 0) -> dict:
     best = max(CONTROLS, key=lambda c: (accuracy[c], -CONTROLS.index(c)))
     image = torch.tensor([r["correct"]["image"] for r in rows])
     control = torch.tensor([r["correct"][best] for r in rows])
-    difference = paired_bootstrap((image.float() - control.float()).tolist(), n=n_boot, seed=seed)
+    groups = [r["group"] for r in rows] if "group" in rows[0] else None
+    difference = paired_bootstrap(
+        (image.float() - control.float()).tolist(), n=n_boot, seed=seed, groups=groups
+    )
     return {
         "n": len(rows),
         "accuracy": accuracy,

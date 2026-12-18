@@ -94,9 +94,15 @@ def mcnemar(a: torch.Tensor, b: torch.Tensor) -> dict:
     return {"b": n01, "c": n10, "p": min(p, 1.0)}
 
 
-def paired_bootstrap(differences, n: int = 10000, seed: int = 0) -> dict:
-    """Bootstrap the mean of paired differences (95% percentile interval)."""
+def paired_bootstrap(differences, n: int = 10000, seed: int = 0, groups=None) -> dict:
+    """Bootstrap the mean of paired differences (95% percentile interval).
 
+    With ``groups``, whole groups are resampled (a cluster bootstrap), for items
+    that share an image (DECISIONS/0088).
+    """
+
+    if groups is not None:
+        return _cluster_bootstrap(differences, groups, n, seed)
     x = np.asarray(differences, dtype=float)
     rng = np.random.default_rng(seed)
     means = np.empty(n)
@@ -105,6 +111,17 @@ def paired_bootstrap(differences, n: int = 10000, seed: int = 0) -> dict:
         means[i] = sample.mean()
     lo, hi = np.percentile(means, [2.5, 97.5])
     return {"mean": float(x.mean()), "lo": float(lo), "hi": float(hi)}
+
+
+def _cluster_bootstrap(differences, groups, n: int, seed: int) -> dict:
+    x = np.asarray(differences, dtype=float)
+    _, index = np.unique(np.asarray(groups), return_inverse=True)
+    sums = np.bincount(index, weights=x)
+    counts = np.bincount(index).astype(float)
+    picks = np.random.default_rng(seed).integers(0, len(sums), size=(n, len(sums)))
+    means = sums[picks].sum(axis=1) / counts[picks].sum(axis=1)
+    lo, hi = np.percentile(means, [2.5, 97.5])
+    return {"mean": float(x.mean()), "lo": float(lo), "hi": float(hi), "groups": int(len(sums))}
 
 
 def wilson_interval(successes: int, n: int, z: float = 1.96) -> tuple[float, float]:
