@@ -16,8 +16,9 @@ IGNORE_INDEX = -100
 def answer_only_loss(logits: torch.Tensor, labels: torch.Tensor) -> torch.Tensor:
     if labels.numel() == 0 or (labels != IGNORE_INDEX).sum() == 0:
         return logits.sum() * 0.0
+    # fp32 whatever the logits' dtype, as HF's labels loss (DECISIONS/0099).
     return F.cross_entropy(
-        logits.reshape(-1, logits.size(-1)),
+        logits.float().reshape(-1, logits.size(-1)),
         labels.reshape(-1),
         ignore_index=IGNORE_INDEX,
     )
