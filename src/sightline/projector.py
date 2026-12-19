@@ -81,7 +81,47 @@ def calibrate_output_scale(
     return scale
 
 
-PROJECTORS = {"mlp2": Projector}
+class KimiProjector(nn.Module):
+    """Kimi's own projector layout, retargeted to another reader (DECISIONS/0096).
+
+    LayerNorm over each merged patch (the tower's per-patch width), then the patches
+    are concatenated: Linear(input, input) -> exact GELU -> Linear(input, reader).
+    Parameters stay fp32 and the input is cast to them, as in the owner's snapshot;
+    there is no output scale. ``init_file`` holds the token-alignment init.
+    """
+
+    def __init__(
+        self,
+        input_width: int,
+        reader_width: int,
+        hidden_width: int | None = None,
+        *,
+        init_file: str | None = None,
+        merge: int = 4,
+    ) -> None:
+        super().__init__()
+        self.input_width, self.reader_width, self.merge = input_width, reader_width, merge
+        self.hidden_width = input_width if hidden_width is None else hidden_width
+        self.pre_norm = nn.LayerNorm(input_width // merge, eps=1e-5)
+        self.fc1 = nn.Linear(input_width, self.hidden_width)
+        self.act = nn.GELU()
+        self.fc2 = nn.Linear(self.hidden_width, reader_width)
+        if init_file is not None:
+            from safetensors.torch import load_file
+
+            self.load_state_dict({k: v.float() for k, v in load_file(init_file).items()})
+
+    def forward(self, features: torch.Tensor) -> torch.Tensor:
+        x = features.to(self.fc1.weight.dtype)
+        lead = x.shape[:-1]
+        x = self.pre_norm(x.reshape(*lead, self.merge, -1)).reshape(*lead, self.input_width)
+        return self.fc2(self.act(self.fc1(x)))
+
+    def parameter_count(self) -> int:
+        return sum(parameter.numel() for parameter in self.parameters())
+
+
+PROJECTORS = {"mlp2": Projector, "kimi_mlp": KimiProjector}
 
 
 def build_projector(cfg: ProjectorConfig, input_width: int, reader_width: int) -> nn.Module:
@@ -89,4 +129,6 @@ def build_projector(cfg: ProjectorConfig, input_width: int, reader_width: int) -
 
     if cfg.name not in PROJECTORS:
         raise ValueError(f"unknown projector {cfg.name!r}; choose from {sorted(PROJECTORS)}")
+    if cfg.name == "kimi_mlp":
+        return KimiProjector(input_width, reader_width, cfg.hidden_width, init_file=cfg.init_file)
     return PROJECTORS[cfg.name](input_width, reader_width, cfg.hidden_width)

@@ -69,3 +69,35 @@ def test_letterboxed_photos_give_the_canvas_token_count(name: str) -> None:
     tower = load_tower(TowerConfig(name=name, weights=str(WEIGHTS[name])))
     for size in [(640, 480), (480, 640)]:
         assert tower.tokens_for(Image.new("RGB", size)) == 256
+
+
+# DECISIONS/0096: Kimi's own resize, no letterbox, in_patch_limit 1024.
+
+
+def test_kimi_resize_grid_matches_kimis_own_function() -> None:
+    from sightline.vision import tower_processor
+    from sightline.vision_k25.media_utils import navit_resize_image
+
+    cfg = TowerConfig(name="k26", canvas=None, in_patch_limit=1024)
+    processor = tower_processor(cfg)
+    image = Image.new("RGB", (640, 428), (10, 20, 30))
+    batch = processor.preprocess([{"type": "image", "image": image}], return_tensors="pt")
+    expected = navit_resize_image(640, 428, 14, 2, 1024, 512, None)
+    _, height, width = batch["grid_thws"][0].tolist()
+    assert height * 14 == expected["new_height"] + expected["pad_height"]
+    assert width * 14 == expected["new_width"] + expected["pad_width"]
+    # The snapshot's documented case: about 280 merged tokens for a 640x428 photo.
+    assert 250 <= (height // 2) * (width // 2) <= 300
+
+
+def test_the_default_limit_is_kimis_own() -> None:
+    from sightline.vision import tower_processor
+
+    processor = tower_processor(TowerConfig(name="k26"))
+    assert processor.media_proc_cfg["in_patch_limit"] == 16384
+
+
+def test_canvas_none_is_allowed_and_zero_is_not() -> None:
+    TowerConfig(canvas=None)
+    with pytest.raises(ValueError):
+        TowerConfig(canvas=0)

@@ -14,7 +14,8 @@
       "tokenizer_sha256": "d5d09f07b48c3086c508b30d1c9114bd1189145b74e982a265350c923acd8101",
       "rendered_sha256": "1d91a8fec65d03716b986d047a50d68711028dd97f742f687ef69bee7379c454"
     },
-    "answer_instruction": ""
+    "answer_instruction": "",
+    "prompt_format": "template"
   },
   "tower": {
     "name": "k3",
@@ -23,6 +24,7 @@
     "dtype": "bfloat16",
     "attn_backend": "eager",
     "canvas": 448,
+    "in_patch_limit": null,
     "hub_repo": null,
     "hub_revision": null,
     "sha256": null
@@ -30,7 +32,8 @@
   "projector": {
     "name": "mlp2",
     "hidden_width": null,
-    "calibrate_output_scale": true
+    "calibrate_output_scale": true,
+    "init_file": null
   },
   "data": {
     "name": "m1_synthetic",
@@ -63,7 +66,9 @@
     "progress_every": 10,
     "log_every": 0,
     "save_every": 200,
-    "sweep_lrs": []
+    "sweep_lrs": [],
+    "schedule_steps": null,
+    "min_lr_ratio": 0.0
   },
   "eval": {
     "split": "test",

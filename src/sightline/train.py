@@ -20,7 +20,7 @@ from typing import Any
 import numpy as np
 import torch
 
-from sightline.backbone import splice
+from sightline.backbone import splice, splice_ragged
 from sightline.objective import answer_only_loss, supervised_span
 from sightline.scheduler import warmup_cosine_lr
 
@@ -35,6 +35,8 @@ class Batch:
     labels: torch.Tensor
     attention_mask: torch.Tensor | None = None
     n_supervised: int | None = None
+    # Per-row visual-token counts when they vary (0096); features are then (sum, width).
+    counts: tuple[int, ...] | None = None
 
 
 class Trainer:
@@ -58,6 +60,8 @@ class Trainer:
         trim_logits: bool = True,
         track_grad_norm: bool = False,
         on_step: Callable[[dict[str, Any]], None] | None = None,
+        schedule_steps: int | None = None,
+        min_lr_ratio: float = 0.0,
     ) -> None:
         self.model = model
         self.projector = projector
@@ -87,10 +91,12 @@ class Trainer:
         )
         # LambdaLR multiplies the optimizer's base LR by the lambda, so the lambda
         # is the schedule's multiplier (base 1.0). Passing base_lr here squared the
-        # LR (DECISIONS/0055).
+        # LR (DECISIONS/0055). The cosine runs over ``schedule_steps`` (default
+        # max_steps) down to ``min_lr_ratio`` (0096: 5,000 steps, 10 %, stopped early).
+        horizon = max_steps if schedule_steps is None else schedule_steps
         self.scheduler = torch.optim.lr_scheduler.LambdaLR(
             self.optimizer,
-            lambda step: warmup_cosine_lr(step, max_steps, warmup_steps, 1.0),
+            lambda step: warmup_cosine_lr(step, horizon, warmup_steps, 1.0, min_lr_ratio),
         )
         self.step = 0
         self.losses: list[float] = []
@@ -115,9 +121,7 @@ class Trainer:
                 input_ids = batch.input_ids.to(self.device)
                 features = batch.features.to(self.device)
                 labels = batch.labels.to(self.device)
-                embed = self.model.get_input_embeddings()
-                visual = self.projector(features)
-                spliced = splice(input_ids, visual, self.placeholder_id, embed.weight)
+                spliced = self._splice(batch, input_ids, self.projector(features))
                 logits = self._logits(spliced, batch.attention_mask, labels, batch.n_supervised)
                 loss = answer_only_loss(
                     logits[:, :-1], labels[:, labels.shape[1] - (logits.shape[1] - 1) :]
@@ -125,6 +129,12 @@ class Trainer:
                 (loss / self.micro_batches_per_step).backward()
                 total_loss += loss.item() / self.micro_batches_per_step
         return total_loss
+
+    def _splice(self, batch: Batch, input_ids: torch.Tensor, visual: torch.Tensor):
+        weight = self.model.get_input_embeddings().weight
+        if batch.counts is None:
+            return splice(input_ids, visual, self.placeholder_id, weight)
+        return splice_ragged(input_ids, visual, batch.counts, self.placeholder_id, weight)
 
     def loss_and_grad(self, step: int = 0) -> tuple[float, torch.Tensor]:
         """Loss and flattened, unclipped projector gradient for ``step``'s micro-batches.

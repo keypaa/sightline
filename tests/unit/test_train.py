@@ -442,3 +442,40 @@ def test_supervised_span_runs_from_the_first_label_to_the_end() -> None:
     labels[1, 9:] = 1
     assert supervised_span(labels) == 7
     assert supervised_span(torch.full((1, 4), -100)) == 0
+
+
+# DECISIONS/0096: per-row visual-token counts, and a cosine with a horizon and a floor.
+
+
+def test_ragged_batch_trains_and_matches_the_equal_count_path() -> None:
+    from tests.unit.tiny_trainer import HIDDEN, PLACEHOLDER, make_batches, make_trainer, tiny_model
+
+    model = tiny_model()
+    batch = make_batches(0, 1)[0]
+    # Every row has one placeholder: the ragged form is the same batch, flattened.
+    ragged = Batch(
+        batch.input_ids,
+        batch.features.reshape(-1, HIDDEN),
+        batch.labels,
+        counts=(1,) * batch.input_ids.shape[0],
+    )
+    equal = make_trainer(model, [batch, batch])
+    flat = make_trainer(model, [ragged, ragged])
+    assert equal.loss_and_grad()[0] == pytest.approx(flat.loss_and_grad()[0], rel=1e-5)
+    assert PLACEHOLDER in batch.input_ids
+
+
+def test_schedule_horizon_and_floor() -> None:
+    from sightline.projector import Projector
+    from tests.unit.tiny_trainer import make_batches, tiny_model
+
+    trainer = Trainer(
+        tiny_model(), Projector(32, 32), make_batches(0, 2), micro_batches_per_step=1,
+        base_lr=1.0, warmup_steps=0, max_steps=10, weight_decay=0.0, betas=(0.9, 0.95),
+        grad_clip=1.0, placeholder_id=5, schedule_steps=100, min_lr_ratio=0.1,
+    )  # fmt: skip
+    lam = trainer.scheduler.lr_lambdas[0]
+    assert lam(0) == pytest.approx(1.0)
+    assert lam(100) == pytest.approx(0.1)
+    # Ten steps into a 100-step horizon, the LR has barely moved.
+    assert lam(10) > 0.97

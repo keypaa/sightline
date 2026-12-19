@@ -1,0 +1,53 @@
+"""The replication's prompt layout (DECISIONS/0096): the owner's snapshot, token for token."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from sightline.config import ReaderConfig
+from sightline.reader import Reader, load_tokenizer
+
+MODEL_ROOT = Path(__file__).resolve().parents[2] / "artifacts" / "models" / "Qwen3-1.7B"
+QUESTION = "Describe this image in one sentence."
+
+pytestmark = pytest.mark.skipif(
+    not (MODEL_ROOT / "config.json").exists(), reason="Qwen3 tokenizer snapshot not downloaded"
+)
+
+
+def reader() -> Reader:
+    cfg = ReaderConfig(local_dir=str(MODEL_ROOT), prompt_format="vision_markers")
+    return Reader(load_tokenizer(cfg), cfg)
+
+
+def test_marker_prompt_golden_string() -> None:
+    r = reader()
+    text = r.tok.decode(r.prompt_ids(QUESTION, 3, "cpu")[0])
+    assert text == (
+        "<|im_start|>user\n<|vision_start|><|image_pad|><|image_pad|><|image_pad|><|vision_end|>"
+        "Describe this image in one sentence.<|im_end|>\n<|im_start|>assistant\n"
+    )
+
+
+def test_zero_visual_tokens_keeps_empty_markers_and_none_drops_them() -> None:
+    r = reader()
+    empty = r.tok.decode(r.marker_prompt(QUESTION, 0))
+    assert "<|vision_start|><|vision_end|>Describe" in empty
+    text = r.tok.decode(r.marker_prompt(QUESTION, None))
+    assert text == (
+        "<|im_start|>user\nDescribe this image in one sentence.<|im_end|>\n<|im_start|>assistant\n"
+    )
+
+
+def test_answer_ids_equal_the_snapshots_caption_then_end_token() -> None:
+    r = reader()
+    caption = "A man standing on a ladder outside of a building."
+    snapshot = r._enc(caption) + [r.tok.convert_tokens_to_ids("<|im_end|>")]
+    assert r.answer_ids(caption, "cpu")[0].tolist() == snapshot
+
+
+def test_unknown_prompt_format_is_rejected() -> None:
+    with pytest.raises(ValueError):
+        ReaderConfig(prompt_format="raw")

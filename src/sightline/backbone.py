@@ -61,6 +61,33 @@ def splice(
     return inputs_embeds
 
 
+def splice_ragged(
+    input_ids: torch.Tensor,
+    visual_embeds: torch.Tensor,
+    counts: tuple[int, ...],
+    placeholder_id: int,
+    embedding_weight: torch.Tensor,
+) -> torch.Tensor:
+    """``splice`` when each sample has its own visual-token count (DECISIONS/0096).
+
+    ``visual_embeds`` is ``(sum(counts), hidden)``: sample s's rows follow sample s-1's,
+    and sample s must hold exactly ``counts[s]`` placeholders.
+    """
+
+    if len(counts) != input_ids.shape[0] or sum(counts) != visual_embeds.shape[0]:
+        raise ValueError(f"counts {counts} do not cover {visual_embeds.shape[0]} visual rows")
+    inputs_embeds = embedding_weight[input_ids]
+    offset = 0
+    for sample, n in enumerate(counts):
+        positions = (input_ids[sample] == placeholder_id).nonzero(as_tuple=True)[0]
+        if positions.numel() != n:
+            raise ValueError(f"sample {sample}: {positions.numel()} placeholders, {n} visual rows")
+        rows = visual_embeds[offset : offset + n]
+        inputs_embeds[sample, positions] = rows.to(inputs_embeds.dtype)
+        offset += n
+    return inputs_embeds
+
+
 def make_attention_mask(input_ids: torch.Tensor, pad_token_id: int) -> torch.Tensor:
     """Return a ``(batch, seq)`` mask with 1 at real tokens and 0 at padding."""
 

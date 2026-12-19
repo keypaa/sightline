@@ -48,9 +48,14 @@ class ReaderConfig:
     # Appended to every question, in training, evaluation and the shipped model
     # (DECISIONS/0068). Empty: the prompt is the question alone.
     answer_instruction: str = ""
+    # "template": the reader's own chat template (the default, AGENTS.md).
+    # "vision_markers": the owner's snapshot layout, for its replication only (0096).
+    prompt_format: str = "template"
 
     def __post_init__(self) -> None:
         _dtype("reader.dtype", self.dtype)
+        formats = ("template", "vision_markers")
+        require(self.prompt_format in formats, f"reader.prompt_format must be one of {formats}")
 
 
 @dataclass(frozen=True)
@@ -60,7 +65,10 @@ class TowerConfig:
     weights: str = "artifacts/k3_vision_f831ab66.safetensors"
     dtype: str = "bfloat16"
     attn_backend: str = "eager"
-    canvas: int = 448
+    # None: no letterbox; Kimi's own aspect-preserving resize, tokens vary per image (0096).
+    canvas: int | None = 448
+    # Overrides the processor's in_patch_limit (Kimi ships 16384); None keeps it.
+    in_patch_limit: int | None = None
     # Where to fetch the weights when the local file is missing; the hash is checked.
     hub_repo: str | None = None
     hub_revision: str | None = None
@@ -72,7 +80,9 @@ class TowerConfig:
             self.hub_repo is None or (self.hub_revision is not None and self.sha256 is not None),
             "tower.hub_repo needs tower.hub_revision and tower.sha256",
         )
-        require(self.canvas > 0, f"tower.canvas must be positive, got {self.canvas}")
+        require(
+            self.canvas is None or self.canvas > 0, f"tower.canvas must be positive: {self.canvas}"
+        )
 
 
 @dataclass(frozen=True)
@@ -82,6 +92,8 @@ class ProjectorConfig:
     hidden_width: int | None = None
     # Match the output RMS to the reader's embedding RMS before training.
     calibrate_output_scale: bool = True
+    # kimi_mlp only (DECISIONS/0096): the token-alignment init, a safetensors file.
+    init_file: str | None = None
 
     def __post_init__(self) -> None:
         width = self.hidden_width
@@ -121,6 +133,10 @@ class TrainingConfig:
     log_every: int = 0
     save_every: int = 200
     sweep_lrs: tuple[float, ...] = ()
+    # The cosine's horizon when it differs from max_steps, and its floor as a fraction
+    # of the LR (DECISIONS/0096 replicates a 5,000-step, 10 % schedule stopped at 1,500).
+    schedule_steps: int | None = None
+    min_lr_ratio: float = 0.0
 
     def __post_init__(self) -> None:
         require(self.seed in ALLOWED_SEEDS, f"seed {self.seed} is not allowed; use {ALLOWED_SEEDS}")
@@ -139,6 +155,11 @@ class TrainingConfig:
             f"training.betas must be two values in [0, 1), got {self.betas}",
         )
         _dtype("training.autocast", self.autocast)
+        require(0.0 <= self.min_lr_ratio < 1.0, "training.min_lr_ratio must be in [0, 1)")
+        require(
+            self.schedule_steps is None or self.schedule_steps >= self.max_steps,
+            "training.schedule_steps must be at least max_steps",
+        )
 
 
 @dataclass(frozen=True)

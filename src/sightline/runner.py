@@ -22,6 +22,7 @@ import torch
 from sightline import g1
 from sightline.config import Config
 from sightline.data.batches import build_batches, load_dataset
+from sightline.data.coco_captions import caption_session
 from sightline.data.conversations import conversation_session
 from sightline.freezing import assert_frozen, freeze, parameter_hashes
 from sightline.measure import identity_fingerprint, precision_check, profile_one_step
@@ -76,12 +77,21 @@ def training_data(cfg: Config, reader: Reader, tower: VisionTower, device: str):
 
     if cfg.data.name == "m2a_coco":
         return conversation_session(cfg, reader, tower, device)
+    if cfg.data.name == "coco_captions":
+        # Encoded online, batch by batch: the replication runs the tower live (0096).
+        return caption_session(cfg, reader, tower, device)
     dataset = load_dataset(cfg.data.name, cfg.data.seed)
     features = g1.encode(tower, dataset.train)
     batches = build_batches(reader, dataset.train, features, device, cfg.training.micro_batch)
     # The benchmark split is fixed; the order it is presented in varies per seed.
     random.Random(cfg.training.seed).shuffle(batches)
     return dataset, batches
+
+
+def visual_tokens(batch) -> int | list[int]:
+    """The visual-token count, or each row's when they vary (0096)."""
+
+    return list(batch.counts) if batch.counts else int(batch.features.shape[1])
 
 
 @dataclass
@@ -133,6 +143,8 @@ class Session:
             cycle=True,
             trim_logits=t.trim_logits,
             track_grad_norm=t.track_grad_norm,
+            schedule_steps=t.schedule_steps,
+            min_lr_ratio=t.min_lr_ratio,
         )
         if self.cfg.projector.calibrate_output_scale:
             scale = calibrate_output_scale(
@@ -145,7 +157,7 @@ class Session:
         """Facts read from the loaded modules, not assumed."""
 
         return {
-            "n_visual_tokens": int(self.batches[0].features.shape[1]),
+            "n_visual_tokens": visual_tokens(self.batches[0]),
             "reader_hidden_size": self.reader.hidden_size,
             "reader_attn": self.reader.model.config._attn_implementation,
             "tower_attn": self.cfg.tower.attn_backend,
@@ -299,9 +311,11 @@ def load_projector_weights(trainer: Trainer, path: Path) -> None:
 
     state = torch.load(path, weights_only=False)
     projector_state = state["projector"]
-    if "output_scale" not in projector_state:
+    scaled = "output_scale" in trainer.projector.state_dict()
+    old = scaled and "output_scale" not in projector_state
+    if old:
         say("warning: checkpoint predates output scaling; loading with output_scale = 1.0")
-    trainer.projector.load_state_dict(projector_state, strict="output_scale" in projector_state)
+    trainer.projector.load_state_dict(projector_state, strict=not old)
     trainer.step = state["step"]
 
 

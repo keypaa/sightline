@@ -71,8 +71,32 @@ class Reader:
     def prompt_ids(self, question: str, n_visual: int, device) -> torch.Tensor:
         """``(1, seq)`` prompt ids for the user turn, ready for the answer."""
 
+        if self.cfg.prompt_format == "vision_markers":
+            return _row(self.marker_prompt(question, n_visual), device)
         text = self.render(self.user_content(question, n_visual))
         return self.tok(text, return_tensors="pt")["input_ids"].to(device)
+
+    def marker_prompt(self, question: str, n_visual: int | None) -> list[int]:
+        """The owner's snapshot layout, built from pieces (DECISIONS/0096).
+
+        ``<|im_start|>user\n<|vision_start|>`` N placeholders ``<|vision_end|>`` the question
+        ``<|im_end|>\n<|im_start|>assistant\n``, with no think block. N = 0 keeps the empty
+        markers (its "no image" control); None drops the vision block (its text-only one).
+        """
+
+        special = self.tok.convert_tokens_to_ids
+        start, end = special("<|im_start|>"), special("<|im_end|>")
+        vision = []
+        if n_visual is not None:
+            vision = [special("<|vision_start|>"), *[self.placeholder_id] * n_visual]
+            vision.append(special("<|vision_end|>"))
+        return [
+            start, *self._enc("user\n"), *vision, *self._enc(question), end,
+            *self._enc("\n"), start, *self._enc("assistant\n"),
+        ]  # fmt: skip
+
+    def _enc(self, text: str) -> list[int]:
+        return self.tok(text, add_special_tokens=False)["input_ids"]
 
     def answer_ids(self, answer: str, device) -> torch.Tensor:
         """``(1, n)`` supervised ids: the answer and the end token."""

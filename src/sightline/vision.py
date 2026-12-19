@@ -105,23 +105,41 @@ class VisionTower:
     def tokens_for(self, image: Image.Image) -> int:
         return self.n_visual_tokens(self.preprocess([image])[1])
 
+    def prepare(self, image: Image.Image) -> Image.Image:
+        """Letterboxed to the canvas, or as it is when the processor resizes (canvas None)."""
+
+        image = image if self.canvas is None else letterbox(image, self.canvas)
+        return image.convert("RGB")
+
     def preprocess(self, images: Sequence[Image.Image]) -> tuple[torch.Tensor, torch.Tensor]:
-        medias = [
-            {"type": "image", "image": letterbox(image, self.canvas).convert("RGB")}
-            for image in images
-        ]
+        medias = [{"type": "image", "image": self.prepare(image)} for image in images]
         batch = self.processor.preprocess(medias, return_tensors="pt")
         pixel_values = batch["pixel_values"].to(device=self.device, dtype=self.dtype)
         return pixel_values, batch["grid_thws"].to(device=self.device)
 
+    def cpu_inputs(self, image: Image.Image) -> tuple[torch.Tensor, torch.Tensor]:
+        """The processor's pixels and grid for one image, on the host (safe in a thread)."""
+
+        batch = self.processor.preprocess(
+            [{"type": "image", "image": self.prepare(image)}], return_tensors="pt"
+        )
+        return batch["pixel_values"], batch["grid_thws"]
+
+    def encode_inputs(self, pixel_values: torch.Tensor, grid_thws: torch.Tensor) -> torch.Tensor:
+        """``(tokens, width)`` merged features from ``cpu_inputs``."""
+
+        pixel_values = pixel_values.to(device=self.device, dtype=self.dtype)
+        with torch.no_grad():
+            features = self.model(pixel_values, grid_thws.to(self.device))
+        return features[0].reshape(features[0].shape[0], -1)
+
+    def encode_one(self, image: Image.Image) -> torch.Tensor:
+        """``(tokens, width)`` merged features of one image; tokens vary when canvas is None."""
+
+        return self.encode_inputs(*self.cpu_inputs(image))
+
     def encode(self, images: Sequence[Image.Image]) -> torch.Tensor:
-        outputs = []
-        for image in images:
-            pixel_values, grid_thws = self.preprocess([image])
-            with torch.no_grad():
-                features = self.model(pixel_values, grid_thws)
-            outputs.append(features[0].reshape(features[0].shape[0], -1))
-        return torch.stack(outputs, dim=0)
+        return torch.stack([self.encode_one(image) for image in images], dim=0)
 
 
 def _tower_state(weights: str | Path) -> dict[str, torch.Tensor]:
@@ -145,6 +163,17 @@ def tower_weights(cfg: TowerConfig, download=None) -> Path:
     return path
 
 
+def tower_processor(cfg: TowerConfig, code: TowerCode | None = None):
+    """The tower's own image processor, with ``in_patch_limit`` overridden when set."""
+
+    code = code or TOWERS[cfg.name]()
+    path = Path(code.package.__file__).parent / "preprocessor_config.json"
+    preprocessor = json.loads(path.read_text())
+    if cfg.in_patch_limit is not None:
+        preprocessor["media_proc_cfg"]["in_patch_limit"] = cfg.in_patch_limit
+    return code.processor_class.from_dict(preprocessor)
+
+
 def load_tower(cfg: TowerConfig, device="cpu") -> VisionTower:
     if cfg.name not in TOWERS:
         raise ValueError(f"unknown tower {cfg.name!r}; choose from {sorted(TOWERS)}")
@@ -160,8 +189,7 @@ def load_tower(cfg: TowerConfig, device="cpu") -> VisionTower:
     missing, unexpected = model.load_state_dict(_tower_state(tower_weights(cfg)), strict=False)
     if missing or unexpected:
         raise RuntimeError(f"tower weights: {len(missing)} missing, {len(unexpected)} unexpected")
-    preprocessor = json.loads((code_dir / "preprocessor_config.json").read_text())
-    processor = code.processor_class.from_dict(preprocessor)
+    processor = tower_processor(cfg, code)
     return VisionTower(
         model,
         processor,

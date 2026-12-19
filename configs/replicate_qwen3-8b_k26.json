@@ -1,0 +1,83 @@
+{
+  "run_name": "replicate",
+  "reader": {
+    "model_id": "Qwen/Qwen3-8B",
+    "revision": "b968826d9c46dd6066d109eabc6255188de91218",
+    "local_dir": "artifacts/models/Qwen3-8B",
+    "dtype": "bfloat16",
+    "attn_backend": "sdpa",
+    "image_token": "<|image_pad|>",
+    "chat_template_kwargs": {},
+    "chat_template_sha256": {},
+    "answer_instruction": "",
+    "prompt_format": "vision_markers"
+  },
+  "tower": {
+    "name": "k26",
+    "revision": "7eb5002f6aadc958aed6a9177b7ed26bb94011bb",
+    "weights": "artifacts/k26_vision_7eb5002f.safetensors",
+    "dtype": "bfloat16",
+    "attn_backend": "eager",
+    "canvas": null,
+    "in_patch_limit": 1024,
+    "hub_repo": "keypa/MoonViT-3D-K2.6-7eb5002f",
+    "hub_revision": "6e7ab72afe4d8bd00ecbb18522b4a22eb371fe31",
+    "sha256": "ca1eeae268857ad13b2212d7781e5aa38fe13987a4a43c808b6487694bde4132"
+  },
+  "projector": {
+    "name": "kimi_mlp",
+    "hidden_width": null,
+    "calibrate_output_scale": false,
+    "init_file": "artifacts/replicate/init/init.safetensors"
+  },
+  "data": {
+    "name": "coco_captions",
+    "seed": 0,
+    "root": "artifacts/coco_captions",
+    "images_dir": "artifacts/m2a_images",
+    "features_dir": "artifacts/features",
+    "split": "train",
+    "limit": null
+  },
+  "training": {
+    "seed": 0,
+    "lr": 0.0003,
+    "micro_batch": 16,
+    "global_batch": 16,
+    "warmup_steps": 100,
+    "weight_decay": 0.0,
+    "betas": [
+      0.9,
+      0.95
+    ],
+    "grad_clip": 1.0,
+    "max_steps": 1500,
+    "autocast": "float32",
+    "speed": [],
+    "trim_logits": true,
+    "track_grad_norm": false,
+    "progress_every": 10,
+    "log_every": 0,
+    "save_every": 250,
+    "sweep_lrs": [],
+    "schedule_steps": 5000,
+    "min_lr_ratio": 0.1
+  },
+  "eval": {
+    "split": "test",
+    "limit": null,
+    "every": 0,
+    "debug_generations": 0,
+    "after_train": false,
+    "select_split": null,
+    "select_size": 240,
+    "patience": 5
+  },
+  "probe": {
+    "steps": 20,
+    "warmup": 2,
+    "profile": false,
+    "precision_repeats": 3,
+    "precision_stack": []
+  }
+}

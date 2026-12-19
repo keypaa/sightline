@@ -116,3 +116,28 @@ def test_placeholder_embedding_is_not_used() -> None:
             embed.weight[PLACEHOLDER] = saved
     torch.testing.assert_close(got[:, 2:3], visual, rtol=0, atol=0)
     torch.testing.assert_close(got[:, :2], embed(ids[:, :2]), rtol=0, atol=0)
+
+
+# DECISIONS/0096: per-image visual-token counts.
+
+
+def test_splice_ragged_fills_each_sample_from_its_own_rows() -> None:
+    from sightline.backbone import splice_ragged
+
+    weight = torch.zeros(10, 2)
+    ids = torch.tensor([[1, 9, 9, 2], [9, 3, 3, 3]])
+    visual = torch.tensor([[1.0, 1.0], [2.0, 2.0], [3.0, 3.0]])
+    out = splice_ragged(ids, visual, (2, 1), 9, weight)
+    assert out[0, 1].tolist() == [1.0, 1.0] and out[0, 2].tolist() == [2.0, 2.0]
+    assert out[1, 0].tolist() == [3.0, 3.0]
+    assert out[1, 1].tolist() == [0.0, 0.0]
+
+
+def test_splice_ragged_refuses_a_count_mismatch() -> None:
+    from sightline.backbone import splice_ragged
+
+    ids = torch.tensor([[9, 9], [9, 1]])
+    with pytest.raises(ValueError):
+        splice_ragged(ids, torch.zeros(3, 2), (1, 2), 9, torch.zeros(10, 2))
+    with pytest.raises(ValueError):
+        splice_ragged(ids, torch.zeros(2, 2), (2,), 9, torch.zeros(10, 2))

@@ -100,3 +100,49 @@ def test_unknown_projector_is_rejected() -> None:
 
     with pytest.raises(ValueError, match="unknown projector"):
         build_projector(ProjectorConfig(name="qformer"), 64, 32)
+
+
+# DECISIONS/0096: Kimi's own projector layout, retargeted (the replication).
+
+
+def kimi(tmp_path=None, init_file=None):
+    from sightline.projector import KimiProjector
+
+    return KimiProjector(16, 6, init_file=init_file, merge=4)
+
+
+def test_kimi_projector_maps_merged_tokens_to_the_reader_width() -> None:
+    p = kimi()
+    assert p(torch.randn(5, 16)).shape == (5, 6)
+    assert p(torch.randn(2, 5, 16)).shape == (2, 5, 6)
+    assert p.input_width == 16 and p.hidden_width == 16 and p.reader_width == 6
+
+
+def test_kimi_projector_normalises_each_patch_not_the_concatenation() -> None:
+    p = kimi()
+    # Scaling one of the four 4-wide patches changes nothing after a per-patch norm.
+    x = torch.randn(3, 16)
+    y = x.clone()
+    y[:, :4] *= 7.0
+    assert torch.allclose(p.pre_norm(x.view(3, 4, 4)), p.pre_norm(y.view(3, 4, 4)), atol=1e-5)
+    assert p.pre_norm.normalized_shape == (4,)
+
+
+def test_kimi_projector_runs_fp32_on_bf16_input() -> None:
+    p = kimi()
+    out = p(torch.randn(2, 16, dtype=torch.bfloat16))
+    assert out.dtype == torch.float32
+
+
+def test_kimi_projector_loads_its_init_strictly(tmp_path) -> None:
+    from safetensors.torch import save_file
+
+    source = kimi()
+    state = {k: v.to(torch.bfloat16) for k, v in source.state_dict().items()}
+    save_file(state, str(tmp_path / "init.safetensors"))
+    loaded = kimi(init_file=str(tmp_path / "init.safetensors"))
+    for k, v in loaded.state_dict().items():
+        assert torch.equal(v, state[k].float())
+    save_file({"fc1.weight": state["fc1.weight"]}, str(tmp_path / "bad.safetensors"))
+    with pytest.raises(RuntimeError):
+        kimi(init_file=str(tmp_path / "bad.safetensors"))
