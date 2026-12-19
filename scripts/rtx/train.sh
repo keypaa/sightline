@@ -5,9 +5,9 @@
 #
 # Needs uv, git, an NVIDIA driver and `hf auth login` done once. It updates itself
 # from the bucket, checks out sightline, stages the cap-3 training images (SHA-256
-# checked) and runs one stage. Run records, metrics and the projector go to
-# hf://buckets/keypa/sightline-runs/m2a_train/ after the stage, and every 10 minutes
-# while it runs. Long stages belong in tmux or screen, so a closed terminal does not
+# checked) and runs one stage of run $RUN. Run records, metrics and the projector go
+# to hf://buckets/keypa/sightline-runs/m2a_train/$RUN/ after the stage, and every 10
+# minutes while it runs. Long stages belong in tmux or screen, so a closed terminal does not
 # stop them.
 #
 #   STAGE=smoke          probe on 64 conversations: tower fetch, cache, step time
@@ -16,6 +16,9 @@
 #   STAGE=g2 [SEED=0] [G2_LIMIT=24]  G2 on BLINK (DECISIONS/0086); G2_LIMIT is a smoke run
 #   STAGE=indist [SEED=0]             the 0088 check on the test split's count and colour turns
 #   STAGE=diag                        the 0090 overfit (32 conversations) and its diagnostics
+#
+# RUN names the run (DECISIONS/0092): m2a_fmt by default, m2a_overfit32_fmt for diag.
+# The 0085 run (m2a) and the 0091 overfit (m2a_overfit32) keep their older layout.
 set -euo pipefail
 B=hf://buckets/keypa/sightline-runs
 
@@ -30,17 +33,19 @@ fi
 STAGE="${STAGE:?set STAGE=smoke, sweep, train, g2, indist or diag}"
 BRANCH="${BRANCH:-phase7-m2a}"
 CONFIG=configs/m2a_qwen3-4b_k26.json
-OUT="$B/m2a_train"
+case "$STAGE" in diag) RUN="${RUN:-m2a_overfit32_fmt}" ;; *) RUN="${RUN:-m2a_fmt}" ;; esac
+OUT="$B/m2a_train/$RUN"
 case "$STAGE" in
   smoke) ARGS=(--mode probe --set data.limit=64) ;;
   sweep) ARGS=(--mode sweep --set training.max_steps=200) ;;
   g2) ARGS=(--set "training.seed=${SEED:-0}") ;;
-  diag) ARGS=(--set run_name=m2a_overfit32 --set data.limit=32 --set training.lr=3e-5
+  diag) ARGS=(--set data.limit=32 --set training.lr=3e-5
               --set training.max_steps=500 --set training.save_every=500) ;;
   indist) ARGS=(--set "training.seed=${SEED:-0}" --instrument coco_test) ;;
   train) ARGS=(--set "training.lr=${LR:?set LR to the LR the sweep chose, recorded in 0084}") ;;
   *) echo "unknown STAGE=$STAGE"; exit 1 ;;
 esac
+ARGS=(--set "run_name=$RUN" "${ARGS[@]}")
 
 # 2. The code: sightline at $BRANCH, with the project's own venv.
 [ -d sightline ] || git clone -q https://github.com/keypaa/sightline.git
@@ -53,7 +58,7 @@ uv sync -q --group m2a
 echo "stage $STAGE, commit $(git rev-parse --short HEAD), output $OUT"
 
 # 3. The cap-3 corpus and its training images (each checked against its SHA-256).
-mkdir -p experiments/m2a_iter20k experiments/m2a artifacts/m2a
+mkdir -p experiments/m2a_iter20k "experiments/$RUN" "artifacts/$RUN"
 for s in train val test; do
   hf buckets cp "$B/m2a_iter20k/split_${s}_cap3.jsonl" "experiments/m2a_iter20k/split_${s}_cap3.jsonl"
 done
@@ -63,33 +68,22 @@ PYTHONPATH=src uv run python tools/build_m2a.py stage-images \
 
 # 4. Run the stage, syncing to the bucket as it goes and once more at the end.
 push() {
-  hf buckets sync experiments/m2a "$OUT/experiments" --quiet || true
-  hf buckets sync artifacts/m2a "$OUT/artifacts" --quiet || true
-  if [ "$STAGE" = diag ]; then
-    mkdir -p experiments/m2a_overfit32 artifacts/m2a_overfit32
-    hf buckets sync experiments/m2a_overfit32 "$OUT/overfit32/experiments" --quiet || true
-    hf buckets sync artifacts/m2a_overfit32 "$OUT/overfit32/artifacts" --quiet || true
-  fi
+  hf buckets sync "experiments/$RUN" "$OUT/experiments" --quiet || true
+  hf buckets sync "artifacts/$RUN" "$OUT/artifacts" --quiet || true
 }
-if [ "$STAGE" = train ] || [ "$STAGE" = g2 ] || [ "$STAGE" = indist ]; then
-  hf buckets sync "$OUT/artifacts" artifacts/m2a --quiet || true   # an earlier checkpoint
-fi
-if [ "$STAGE" = diag ]; then
-  mkdir -p artifacts/m2a_overfit32
-  hf buckets sync "$OUT/overfit32/artifacts" artifacts/m2a_overfit32 --quiet || true
-fi
+hf buckets sync "$OUT/artifacts" "artifacts/$RUN" --quiet || true   # an earlier checkpoint
 if [ "$STAGE" = train ]; then
-  if [ -f artifacts/m2a/seed0/projector.pt ]; then ARGS=(--mode resume "${ARGS[@]}"); else ARGS=(--mode train "${ARGS[@]}"); fi
+  if [ -f "artifacts/$RUN/seed0/projector.pt" ]; then ARGS=(--mode resume "${ARGS[@]}"); else ARGS=(--mode train "${ARGS[@]}"); fi
 fi
 ( while sleep 600; do push; done ) &
 PUSHER=$!
 trap 'kill $PUSHER 2>/dev/null || true' EXIT
-LOG="experiments/m2a/logs/${STAGE}_$(date -u +%Y%m%dT%H%M%SZ).log"
+LOG="experiments/$RUN/logs/${STAGE}_$(date -u +%Y%m%dT%H%M%SZ).log"
 mkdir -p "$(dirname "$LOG")"
 STATUS=0
 echo "=== ${STAGE} ${ARGS[*]}  $(date)"
 if [ "$STAGE" = diag ]; then
-  if [ ! -f artifacts/m2a_overfit32/seed0/projector.pt ]; then
+  if [ ! -f "artifacts/$RUN/seed0/projector.pt" ]; then
     PYTHONPATH=src uv run python tools/train.py "$CONFIG" --mode train "${ARGS[@]}" 2>&1 | tee "$LOG" || STATUS=$?
     push
   fi

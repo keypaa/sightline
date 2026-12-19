@@ -81,18 +81,20 @@ class Reader:
         return ids["input_ids"].to(device)
 
     def conversation_text(self, messages: list[dict[str, str]], n_visual: int) -> str:
-        """The whole conversation through the reader's own template (DECISIONS/0071).
+        """The conversation, turn by turn, as inference prompts each turn (DECISIONS/0092).
 
-        The placeholders open the first user turn. The template's trailing newline is
-        dropped, so the row ends on the last end token, as an M1 row does.
+        Each turn is the reader's one-turn generation prompt for its user message, then
+        the answer and the end token; turns are joined by the template's newline. So
+        every answer, not only the last, follows the prompt generation sees. The
+        placeholders open the first user turn; the row ends on the last end token.
         """
 
         _check_turns(messages)
-        first = dict(messages[0], content=self.cfg.image_token * n_visual + messages[0]["content"])
-        text = self.tok.apply_chat_template(
-            [first, *messages[1:]], tokenize=False, **self.cfg.chat_template_kwargs
-        )
-        return text.removesuffix("\n")
+        users = [m["content"] for m in messages[0::2]]
+        users[0] = self.cfg.image_token * n_visual + users[0]
+        answers = [m["content"] for m in messages[1::2]]
+        eos = self.tok.eos_token
+        return "\n".join(self.render(u) + a + eos for u, a in zip(users, answers, strict=True))
 
     def conversation_ids(
         self, messages: list[dict[str, str]], n_visual: int, device
@@ -137,8 +139,8 @@ def _check_turns(messages: list[dict[str, str]]) -> None:
 def _pieces(text: str, messages: list[dict[str, str]], eos: str) -> list[tuple[str, bool]]:
     """Split the rendered text into (piece, supervised) runs, one target per assistant turn.
 
-    Each target is anchored after its assistant header (and the empty think block the
-    template puts on the last turn), so a question that ends like an answer cannot match.
+    Each target is anchored after its assistant header and empty think block (every turn
+    has one, DECISIONS/0092), so a question that ends like an answer cannot match.
     """
 
     pieces, cursor = [], 0

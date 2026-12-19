@@ -1,4 +1,4 @@
-"""Pipeline diagnostics after G2's failure (DECISIONS/0090).
+"""Pipeline diagnostics after G2's failure (DECISIONS/0090, 0092).
 
 Small pure helpers for ``tools/diagnose_overfit.py``: how similar pooled features
 are across images, a seeded derangement for the swapped-image control, per-parameter
@@ -22,6 +22,27 @@ def pairwise_cosine(pooled: torch.Tensor) -> dict[str, float]:
 
     unit = torch.nn.functional.normalize(pooled.float(), dim=-1)
     sims = unit @ unit.T
+    n = sims.shape[0]
+    off = sims[~torch.eye(n, dtype=torch.bool, device=sims.device)]
+    return {"mean": float(off.mean()), "min": float(off.min())}
+
+
+def centred_cosine(pooled: torch.Tensor) -> dict[str, float]:
+    """``pairwise_cosine`` after removing the mean row: ignores a component every image shares."""
+
+    rows = pooled.float()
+    return pairwise_cosine(rows - rows.mean(0, keepdim=True))
+
+
+def token_cosine(features: torch.Tensor) -> dict[str, float]:
+    """Cosine between images position by position, ``features`` (n, tokens, d).
+
+    For each pair of images, the mean over tokens of the cosine at the same token;
+    then the mean and minimum over pairs.
+    """
+
+    unit = torch.nn.functional.normalize(features.float(), dim=-1)
+    sims = torch.einsum("itd,jtd->ij", unit, unit) / unit.shape[1]
     n = sims.shape[0]
     off = sims[~torch.eye(n, dtype=torch.bool, device=sims.device)]
     return {"mean": float(off.mean()), "min": float(off.min())}

@@ -1,4 +1,4 @@
-"""Pipeline diagnostics (DECISIONS/0090): cosine, derangement, gradients, the frozen reading."""
+"""Pipeline diagnostics (DECISIONS/0090, 0092): cosines, derangement, gradients, reading."""
 
 from __future__ import annotations
 
@@ -15,6 +15,23 @@ def test_pairwise_cosine_of_identical_and_orthogonal_vectors() -> None:
     assert d.pairwise_cosine(same) == pytest.approx({"mean": 1.0, "min": 1.0})
     eye = torch.eye(3)
     assert d.pairwise_cosine(eye) == pytest.approx({"mean": 0.0, "min": 0.0})
+
+
+def test_centred_cosine_removes_a_shared_component() -> None:
+    # Two orthogonal directions on top of a large shared offset: raw cosine is near 1,
+    # centred cosine sees the opposite deviations (DECISIONS/0092).
+    shared = torch.full((2, 4), 10.0)
+    rows = shared + torch.tensor([[1.0, 0, 0, 0], [-1.0, 0, 0, 0]])
+    assert d.pairwise_cosine(rows)["mean"] > 0.99
+    assert d.centred_cosine(rows) == pytest.approx({"mean": -1.0, "min": -1.0})
+
+
+def test_token_cosine_compares_images_token_by_token() -> None:
+    a = torch.tensor([[1.0, 0], [0, 1.0]])
+    b = torch.tensor([[1.0, 0], [0, -1.0]])
+    # Same first token, opposite second token: mean over tokens is 0.
+    assert d.token_cosine(torch.stack([a, b]))["mean"] == pytest.approx(0.0)
+    assert d.token_cosine(torch.stack([a, a]))["mean"] == pytest.approx(1.0)
 
 
 def test_derangement_has_no_fixed_point_and_is_seeded() -> None:

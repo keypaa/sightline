@@ -2,7 +2,7 @@
 """Pipeline diagnostics on the 32-conversation overfit (DECISIONS/0090).
 
     python tools/diagnose_overfit.py configs/m2a_qwen3-4b_k26.json \\
-        --set run_name=m2a_overfit32 --set data.limit=32 --set training.lr=3e-5 \\
+        --set run_name=m2a_overfit32_fmt --set data.limit=32 --set training.lr=3e-5 \\
         --set training.max_steps=500
 
 Needs the overfit's checkpoint (``tools/train.py --mode train`` with the same
@@ -139,6 +139,8 @@ def pooled_cosines(p: Probe, features: torch.Tensor) -> dict[str, dict]:
         on_device = features.to(p.s.device).float()
         return {
             "raw": d.pairwise_cosine(on_device.mean(1)),
+            "raw_centred": d.centred_cosine(on_device.mean(1)),
+            "raw_token": d.token_cosine(on_device),
             "layernorm": d.pairwise_cosine(p.projector.norm(on_device).mean(1)),
             "projector": d.pairwise_cosine(p.visual(features).mean(1)),
         }
