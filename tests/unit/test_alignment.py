@@ -66,3 +66,16 @@ def test_init_state_keeps_kimis_first_layers_and_retargets_the_last() -> None:
     }
     assert torch.equal(state["fc1.weight"], torch.eye(8))
     assert state["fc2.weight"].shape == (3, 8)
+
+
+# DECISIONS/0100: gate 1 references only the 0096 pair.
+
+
+def test_gate_one_applies_only_to_the_replicated_pair() -> None:
+    good = a.Fit(torch.zeros(1), torch.zeros(1), 0.7814, 0.4633)
+    checks = a.gate_one(a.GATED_TARGET, 95367, good)
+    assert checks == {"shared_tokens": True, "relative_mse": True, "mean_cosine": True}
+    assert a.gate_one(a.GATED_TARGET, 95366, good)["shared_tokens"] is False
+    off = a.Fit(torch.zeros(1), torch.zeros(1), 0.80, 0.4633)
+    assert a.gate_one(a.GATED_TARGET, 95367, off)["relative_mse"] is False
+    assert a.gate_one("Qwen/Qwen3-4B@1cfa9a7208912126459214e8b04321603b3df60c", 95367, off) is None

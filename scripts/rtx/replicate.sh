@@ -15,9 +15,13 @@
 #   STAGE=smoke   20 probe steps on 8 training images: online tower, ragged batches, step time
 #   STAGE=train   1,500 steps; resumes from the bucket's checkpoint
 #   STAGE=eval    gate 2 (record 0098): held-out image dependence, the reported set, demo captions
+#
+# RUNG=1..6 runs a rung of the 0100 ladder instead of the replication (RUNG=0, the default).
+# Each rung keeps every change above it; outputs go to ladder/r$RUNG/.
+#   1 Qwen3-4B with its own init (STAGE=init RUNG=1 builds it, to ladder/init_qwen3-4b/)
+#   2 letterbox 448   3 the reader's template   4 M2a's optimiser   5 random init   6 mlp2
 set -euo pipefail
 B=hf://buckets/keypa/sightline-runs
-OUT="$B/replicate"
 
 # 1. Update this script from the bucket, and rerun the new copy if it changed.
 mkdir -p rtx
@@ -29,8 +33,25 @@ fi
 STAGE="${STAGE:?set STAGE=init, data, smoke, train or eval}"
 BRANCH="${BRANCH:-phase9-replicate}"
 CONFIG=configs/replicate_qwen3-8b_k26.json
-RUN=replicate
+RUNG="${RUNG:-0}"
+INIT=replicate/init
 case "$STAGE" in init|data|smoke|train|eval) ;; *) echo "unknown STAGE=$STAGE"; exit 1 ;; esac
+# The 0100 ladder: rung k adds its change to every rung above it.
+LADDER=()
+[ "$RUNG" -ge 1 ] && { INIT=init_qwen3-4b; LADDER+=(--set reader.model_id=Qwen/Qwen3-4B
+  --set reader.revision=1cfa9a7208912126459214e8b04321603b3df60c
+  --set reader.local_dir=artifacts/models/Qwen3-4B
+  --set projector.init_file=artifacts/init_qwen3-4b/init.safetensors); }
+[ "$RUNG" -ge 2 ] && LADDER+=(--set tower.canvas=448 --set tower.in_patch_limit=null)
+[ "$RUNG" -ge 3 ] && LADDER+=(--set reader.prompt_format=template
+  --set 'reader.chat_template_kwargs={"enable_thinking":false}'
+  --set 'reader.chat_template_sha256={"tokenizer_sha256":"d5d09f07b48c3086c508b30d1c9114bd1189145b74e982a265350c923acd8101","rendered_sha256":"1d91a8fec65d03716b986d047a50d68711028dd97f742f687ef69bee7379c454"}')
+[ "$RUNG" -ge 4 ] && LADDER+=(--set training.lr=1e-4 --set training.micro_batch=8
+  --set training.global_batch=32 --set training.warmup_steps=50 --set training.weight_decay=0.1
+  --set training.schedule_steps=null --set training.min_lr_ratio=0.0 --set training.autocast=bfloat16)
+[ "$RUNG" -ge 5 ] && LADDER+=(--set projector.init_file=null)
+[ "$RUNG" -ge 6 ] && LADDER+=(--set projector.name=mlp2 --set projector.calibrate_output_scale=true)
+if [ "$RUNG" = 0 ]; then RUN=replicate; OUT="$B/replicate"; else RUN="ladder_r$RUNG"; OUT="$B/ladder/r$RUNG"; fi
 
 # 2. The code: sightline at $BRANCH, with the project's own venv.
 [ -d sightline ] || git clone -q https://github.com/keypaa/sightline.git
@@ -41,7 +62,7 @@ cd sightline
 unset VIRTUAL_ENV
 uv sync -q --group m2a
 echo "stage $STAGE, commit $(git rev-parse --short HEAD), output $OUT"
-mkdir -p "experiments/$RUN" "artifacts/$RUN/init"
+mkdir -p "experiments/$RUN" "artifacts/$RUN"
 push() {
   hf buckets sync "experiments/$RUN" "$OUT/experiments" --quiet || true
   hf buckets sync "artifacts/$RUN" "$OUT/artifacts" --quiet || true
@@ -52,16 +73,23 @@ run() { PYTHONPATH=src uv run python "$@" 2>&1 | tee -a "$LOG"; }
 
 # 3. The stage. Everything but init needs the data; train, smoke and eval need the init.
 if [ "$STAGE" = init ]; then
+  [ "$RUNG" -le 1 ] || { echo "STAGE=init is for RUNG=0 or 1"; exit 1; }
   STATUS=0
-  run tools/build_alignment_init.py "$CONFIG" --out "artifacts/$RUN/init" || STATUS=$?
+  [ "$RUNG" = 0 ] && DEST="artifacts/$RUN/init" || DEST=artifacts/init_qwen3-4b
+  run tools/build_alignment_init.py "$CONFIG" "${LADDER[@]}" --out "$DEST" || STATUS=$?
   push
+  [ "$RUNG" = 1 ] && { hf buckets sync "$DEST" "$B/ladder/init_qwen3-4b" --quiet || STATUS=1; }
   exit "$STATUS"
 fi
 run tools/build_coco_captions.py --out artifacts/coco_captions
 [ "$STAGE" = data ] && exit 0
-hf buckets sync "$OUT/artifacts" "artifacts/$RUN" --quiet || true
-[ -f "artifacts/$RUN/init/init.safetensors" ] || { echo "no init in the bucket: run STAGE=init first"; exit 1; }
-ARGS=(--set "run_name=$RUN")
+hf buckets sync "$OUT/artifacts" "artifacts/$RUN" --quiet || true   # an earlier checkpoint
+hf buckets sync "$B/replicate/artifacts/init" artifacts/replicate/init --quiet || true
+[ "$RUNG" -ge 1 ] && { hf buckets sync "$B/ladder/init_qwen3-4b" artifacts/init_qwen3-4b --quiet || true; }
+if [ "$RUNG" -lt 5 ] && [ ! -f "artifacts/$INIT/init.safetensors" ]; then
+  echo "no init artifacts/$INIT in the bucket: run STAGE=init RUNG=$RUNG first"; exit 1
+fi
+ARGS=(--set "run_name=$RUN" "${LADDER[@]}")
 case "$STAGE" in
   smoke) ARGS+=(--mode probe --set data.limit=8) ;;
   train) if [ -f "artifacts/$RUN/seed0/projector.pt" ]; then ARGS+=(--mode resume); else ARGS+=(--mode train); fi ;;

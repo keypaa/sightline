@@ -51,3 +51,30 @@ def test_answer_ids_equal_the_snapshots_caption_then_end_token() -> None:
 def test_unknown_prompt_format_is_rejected() -> None:
     with pytest.raises(ValueError):
         ReaderConfig(prompt_format="raw")
+
+
+# DECISIONS/0100: one prompt entry point for both formats.
+
+
+def template_reader() -> Reader:
+    cfg = ReaderConfig(local_dir=str(MODEL_ROOT), chat_template_kwargs={"enable_thinking": False})
+    return Reader(load_tokenizer(cfg), cfg)
+
+
+def test_prompt_list_marker_path_is_the_marker_prompt() -> None:
+    r = reader()
+    assert r.prompt_list(QUESTION, 3) == r.marker_prompt(QUESTION, 3)
+    assert r.prompt_list(QUESTION, None) == r.marker_prompt(QUESTION, None)
+
+
+def test_prompt_list_template_path_is_the_rendered_template() -> None:
+    r = template_reader()
+    text = r.render(r.user_content(QUESTION, 3))
+    assert r.prompt_list(QUESTION, 3) == r.tok(text)["input_ids"]
+    assert r.prompt_ids(QUESTION, 3, "cpu")[0].tolist() == r.prompt_list(QUESTION, 3)
+
+
+def test_template_no_image_equals_text_only() -> None:
+    r = template_reader()
+    assert r.prompt_list(QUESTION, 0) == r.prompt_list(QUESTION, None)
+    assert "<think>\n\n</think>" in r.tok.decode(r.prompt_list(QUESTION, None))

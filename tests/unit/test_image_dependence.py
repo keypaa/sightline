@@ -47,3 +47,27 @@ def test_gate_passes_on_the_snapshots_numbers() -> None:
 def test_gate_fails_when_any_check_fails(own: float, swap: float, removal: float) -> None:
     assert not d.gate_verdict(ce(own, swap, removal))["pass"]
     assert not math.isnan(own)
+
+
+# DECISIONS/0100: a ladder rung keeps vision on the 79-image bootstrap.
+
+
+def summary(swap_lo: float, zero_lo: float, none_lo: float) -> dict:
+    def ci(lo: float) -> dict:
+        return {"mean": lo + 0.1, "lo": lo, "hi": lo + 0.2}
+
+    return {"minus_own": {"swapped": ci(swap_lo), "zeroed": ci(zero_lo), "no_image": ci(none_lo)}}
+
+
+def test_rung_keeps_vision_on_the_replications_numbers() -> None:
+    # 0098: swapped [+1.45, +1.63], zeroed [+5.33, ...], no image [+4.99, ...].
+    assert d.rung_verdict(summary(1.453, 5.327, 4.986))["pass"]
+
+
+@pytest.mark.parametrize(
+    ("swap", "zero", "none"), [(0.49, 5.0, 5.0), (1.0, 0.99, 5.0), (1.0, 5.0, 0.99)]
+)
+def test_rung_fails_when_any_lower_bound_is_short(swap: float, zero: float, none: float) -> None:
+    verdict = d.rung_verdict(summary(swap, zero, none))
+    assert not verdict["pass"]
+    assert set(verdict["checks"]) == {"swapped", "zeroed", "no_image"}

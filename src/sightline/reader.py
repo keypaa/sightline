@@ -71,10 +71,19 @@ class Reader:
     def prompt_ids(self, question: str, n_visual: int, device) -> torch.Tensor:
         """``(1, seq)`` prompt ids for the user turn, ready for the answer."""
 
+        return _row(self.prompt_list(question, n_visual), device)
+
+    def prompt_list(self, question: str, n_visual: int | None) -> list[int]:
+        """The prompt ids in this reader's format; None means no image at all (0100).
+
+        Under the template a prompt with no placeholders has no image marker left, so
+        0 and None give the same prompt.
+        """
+
         if self.cfg.prompt_format == "vision_markers":
-            return _row(self.marker_prompt(question, n_visual), device)
-        text = self.render(self.user_content(question, n_visual))
-        return self.tok(text, return_tensors="pt")["input_ids"].to(device)
+            return self.marker_prompt(question, n_visual)
+        text = self.render(self.user_content(question, n_visual or 0))
+        return self.tok(text)["input_ids"]
 
     def marker_prompt(self, question: str, n_visual: int | None) -> list[int]:
         """The owner's snapshot layout, built from pieces (DECISIONS/0096).

@@ -59,3 +59,13 @@ def gate_verdict(ce: dict[str, float]) -> dict:
         "delta": {k: v - own for k, v in ce.items()},
         "pass": all(checks.values()),
     }
+
+
+RUNG_MARGINS = {"swapped": 0.5, "zeroed": 1.0, "no_image": 1.0}
+
+
+def rung_verdict(summary: dict) -> dict:
+    """0100: a ladder rung keeps vision when each bootstrap lower bound clears its margin."""
+
+    checks = {c: summary["minus_own"][c]["lo"] >= m for c, m in RUNG_MARGINS.items()}
+    return {"checks": checks, "margins": RUNG_MARGINS, "pass": all(checks.values())}

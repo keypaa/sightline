@@ -31,7 +31,6 @@ from sightline.vision import tower_weights  # noqa: E402
 KIMI = "moonshotai/Kimi-K2.6"
 EMBED = "language_model.model.embed_tokens.weight"
 CHUNK = 32 << 20
-GATE = {"shared": 95367, "mse": (0.77, 0.89, 0.7814), "cosine": (0.36, 0.50, 0.4633), "tol": 0.01}
 
 
 def say(text: str) -> None:
@@ -75,22 +74,13 @@ def kimi_projector(cfg) -> dict[str, torch.Tensor]:
         return {k: f.get_tensor(k) for k in f.keys() if k.startswith(a.SOURCE_PREFIX)}
 
 
-def gate(n_shared: int, fit: a.Fit) -> dict[str, bool]:
-    lo, hi, ref = GATE["mse"]
-    clo, chi, cref = GATE["cosine"]
-    return {
-        "shared_tokens": n_shared == GATE["shared"],
-        "relative_mse": lo <= fit.relative_mse <= hi and abs(fit.relative_mse - ref) <= GATE["tol"],
-        "mean_cosine": clo <= fit.mean_cosine <= chi and abs(fit.mean_cosine - cref) <= GATE["tol"],
-    }
-
-
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("config")
+    parser.add_argument("--set", action="append", default=[], metavar="KEY=VALUE")
     parser.add_argument("--out", default="artifacts/replicate/init")
     args = parser.parse_args()
-    cfg = load_config(args.config)
+    cfg = load_config(args.config, args.set)
     device = "cuda" if torch.cuda.is_available() else "cpu"
     src = HttpSource(KIMI, cfg.tower.revision)
     ranks = a.parse_tiktoken(src.whole("tiktoken.model").decode())
@@ -107,20 +97,21 @@ def main() -> int:
         {k: v.to(torch.bfloat16).contiguous().cpu() for k, v in state.items()},
         str(out / "init.safetensors"),
     )
-    checks = gate(len(kimi_ids), fit)
+    target = f"{cfg.reader.model_id}@{cfg.reader.revision}"
+    checks = a.gate_one(target, len(kimi_ids), fit)
     stats = {
         "n_shared_tokens": len(kimi_ids),
         "relative_mse": fit.relative_mse,
         "mean_cosine": fit.mean_cosine,
         "gate": checks,
-        "gate_pass": all(checks.values()),
+        "gate_pass": None if checks is None else all(checks.values()),
         "source": f"{KIMI}@{cfg.tower.revision}",
-        "target": f"{cfg.reader.model_id}@{cfg.reader.revision}",
+        "target": target,
         "sha256": file_sha256(out / "init.safetensors"),
     }
     (out / "init.json").write_text(json.dumps(stats, indent=1))
     say(json.dumps(stats, indent=1))
-    return 0 if stats["gate_pass"] else 1
+    return 1 if stats["gate_pass"] is False else 0
 
 
 if __name__ == "__main__":

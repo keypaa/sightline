@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Gate 2 of the replication: held-out image dependence (DECISIONS/0096, record 0098).
+"""Held-out image dependence: gate 2 of the replication (0096) and the ladder rule (0100).
 
     PYTHONPATH=src python tools/image_dependence.py configs/replicate_qwen3-8b_k26.json
 
-Scores the snapshot's 32 held-out pairs (caption 0 of the first 32 val images at the
-commonest visual-token count) under each condition in ``sightline.image_dependence``,
-one batched cross-entropy per condition, and applies the frozen gate. Reported, not
-gated: the same conditions per row on every val image at that count with all 5
-captions (bootstrap clustered by image), and greedy captions on the 5 demo images.
-Writes experiments/<run_name>/image_dependence/seed<N>/. Exits 0 only on a pass.
+Scores fixed val images (``configs/replicate_eval_rows.json``: 0098's 79 images, one
+token count) under each condition in ``sightline.image_dependence``, in the run's own
+prompt format. Gate 2: one batched cross-entropy per condition on the first 32, caption
+0. The ladder rule: paired bootstrap, clustered by image, on all 79 × 5 captions.
+Also greedy captions on the 5 demo images. Writes
+experiments/<run_name>/image_dependence/seed<N>/. Exits 0 only when the rung keeps vision.
 """
 
 from __future__ import annotations
@@ -77,7 +77,7 @@ class Graft:
         return projector(features).to(self.reader.embedding.dtype)
 
     def ids(self, n_visual: int | None, caption: str) -> tuple[torch.Tensor, torch.Tensor]:
-        prompt = self.reader.marker_prompt(cc.QUESTION, n_visual)
+        prompt = self.reader.prompt_list(cc.QUESTION, n_visual)
         answer = self.reader.answer_ids(caption, "cpu")[0].tolist()
         labels = [IGNORE_INDEX] * len(prompt) + answer
         return torch.tensor(prompt + answer), torch.tensor(labels)
@@ -133,18 +133,17 @@ def score(g: Graft, items: list[Item], condition: str, n: int, visuals) -> list[
     return out
 
 
-def held_out_images(g: Graft, cfg: Config) -> tuple[list[int], int]:
-    """Rows of the val images at the commonest token count, in order; the gate takes 32."""
+def held_out_images(g: Graft, cfg: Config, path: str) -> tuple[list[int], int]:
+    """The fixed eval images (0100), checked to share one token count so the swap is exact."""
 
-    index = cc.load_index(cfg.data.root)
-
-    def tokens(row: int) -> int:
-        return g.tower.n_visual_tokens(g.tower.cpu_inputs(cc.open_image(cfg.data.root, row))[1])
-
-    gate, n = cc.gate_set(index, tokens)
-    rows = [r["row"] for r in index[: cc.N_VAL_IMAGES] if tokens(r["row"]) == n]
-    assert [p.row for p in gate] == rows[: len(gate)]
-    return rows, n
+    rows = json.loads(Path(path).read_text())["rows"]
+    counts = {
+        g.tower.n_visual_tokens(g.tower.cpu_inputs(cc.open_image(cfg.data.root, r))[1])
+        for r in rows
+    }
+    if len(counts) != 1:
+        raise SystemExit(f"eval images have token counts {sorted(counts)}: the swap is not exact")
+    return rows, counts.pop()
 
 
 def visual_sets(g: Graft, cfg: Config, rows: list[int]):
@@ -197,10 +196,10 @@ def generate(g: Graft, embeds: torch.Tensor) -> str:
 
 def caption(g: Graft, image: Image.Image | None) -> str:
     if image is None:
-        ids = torch.tensor([g.reader.marker_prompt(cc.QUESTION, None)], device=g.device)
+        ids = torch.tensor([g.reader.prompt_list(cc.QUESTION, None)], device=g.device)
         return generate(g, g.reader.embedding[ids])
     visual = g.visual(g.features(image), g.trained)
-    ids = torch.tensor([g.reader.marker_prompt(cc.QUESTION, len(visual))], device=g.device)
+    ids = torch.tensor([g.reader.prompt_list(cc.QUESTION, len(visual))], device=g.device)
     embeds = splice_ragged(ids, visual, (len(visual),), g.reader.placeholder_id, g.reader.embedding)
     return generate(g, embeds)
 
@@ -220,6 +219,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("config")
     parser.add_argument("--set", action="append", default=[], metavar="KEY=VALUE")
+    parser.add_argument("--rows", default="configs/replicate_eval_rows.json")
     args = parser.parse_args()
     cfg = load_config(args.config, args.set)
     root = cfg.experiment_dir.parent / "image_dependence" / f"seed{cfg.training.seed}"
@@ -231,9 +231,10 @@ def main() -> int:
         root, config=cfg, runtime={"projector_step": g.step}, outcome="image_dependence"
     )
     record.write()
-    rows, n = held_out_images(g, cfg)
+    rows, n = held_out_images(g, cfg, args.rows)
     report = {"gate": gate(g, cfg, rows, n)}
     report["all"], per_row = reported(g, cfg, rows, n)
+    report["rung"] = d.rung_verdict(report["all"])
     report["demo"] = demo(g, cfg)
     (root / "rows.jsonl").write_text("".join(json.dumps(r) + "\n" for r in per_row))
     (root / "summary.json").write_text(json.dumps(report, indent=2) + "\n")
@@ -242,8 +243,9 @@ def main() -> int:
     record.write()
     record.append_metric({"event": "frozen_hash", "ok": True, "n_tensors": len(g.frozen)})
     record.append_metric({"event": "image_dependence", **report["gate"]})
-    say(json.dumps({"pass": report["gate"]["pass"], "delta": report["gate"]["delta"]}))
-    return 0 if report["gate"]["pass"] else 1
+    say(json.dumps({"gate2_pass": report["gate"]["pass"], "delta": report["gate"]["delta"]}))
+    say(json.dumps({"rung_keeps_vision": report["rung"]["pass"], **report["rung"]["checks"]}))
+    return 0 if report["rung"]["pass"] else 1
 
 
 if __name__ == "__main__":

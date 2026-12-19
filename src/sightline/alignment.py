@@ -95,3 +95,26 @@ def init_state(kimi: dict[str, torch.Tensor], fit: Fit) -> dict[str, torch.Tenso
     )
     state["fc2.weight"], state["fc2.bias"] = weight.cpu(), bias.cpu()
     return state
+
+
+# Gate 1 of 0096: the snapshot's fit, Kimi -> this reader only (0100 records others ungated).
+GATED_TARGET = "Qwen/Qwen3-8B@b968826d9c46dd6066d109eabc6255188de91218"
+GATE_ONE = {"shared": 95367, "mse": (0.77, 0.89, 0.7814), "cosine": (0.36, 0.50, 0.4633)}
+GATE_TOL = 0.01
+
+
+def _within(value: float, bounds: tuple[float, float, float]) -> bool:
+    lo, hi, ref = bounds
+    return lo <= value <= hi and abs(value - ref) <= GATE_TOL
+
+
+def gate_one(target: str, n_shared: int, fit: Fit) -> dict[str, bool] | None:
+    """Gate 1's checks for the replicated pair; None for any other target reader."""
+
+    if target != GATED_TARGET:
+        return None
+    return {
+        "shared_tokens": n_shared == GATE_ONE["shared"],
+        "relative_mse": _within(fit.relative_mse, GATE_ONE["mse"]),
+        "mean_cosine": _within(fit.mean_cosine, GATE_ONE["cosine"]),
+    }
