@@ -85,3 +85,31 @@ def test_project_feeds_bf16_tower_features_to_an_fp32_mlp2() -> None:
     assert out.dtype == torch.bfloat16
     expected = projector(features.float()).to(torch.bfloat16)
     assert torch.equal(out, expected)
+
+
+# DECISIONS/0108: the Q&A set, per answer turn.
+
+
+def test_turn_nll_splits_a_row_into_its_answer_turns() -> None:
+    torch.manual_seed(0)
+    logits = torch.randn(1, 8, 5)
+    labels = torch.full((1, 8), IGNORE_INDEX)
+    labels[0, 2:4] = torch.tensor([1, 2])  # turn 1: positions 2-3
+    labels[0, 6:8] = torch.tensor([3, 4])  # turn 2: positions 6-7
+    turns = d.turn_nll(logits, labels)
+    assert [k for _, k in turns[0]] == [2, 2]
+    nll = torch.nn.functional.cross_entropy(logits[0, :-1], labels[0, 1:], reduction="none")
+    assert turns[0][0][0] == pytest.approx(float(nll[1:3].sum()), rel=1e-5)
+    assert turns[0][1][0] == pytest.approx(float(nll[5:7].sum()), rel=1e-5)
+
+
+def test_turn_kind_reads_the_question() -> None:
+    assert d.turn_kind("What color is the rug?") == "colour"
+    assert d.turn_kind("How many dogs are there?") == "count"
+    assert d.turn_kind("Is it raining?") == "other"
+
+
+@pytest.mark.parametrize(("own", "ok"), [(0.722, True), (0.752, True), (0.692, True),
+                                         (0.753, False), (0.69, False)])  # fmt: skip
+def test_cache_check_is_0722_within_003(own: float, ok: bool) -> None:
+    assert d.cache_check(own)["pass"] is ok

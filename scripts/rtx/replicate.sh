@@ -20,6 +20,9 @@
 # Each rung keeps every change above it; outputs go to ladder/r$RUNG/.
 #   1 Qwen3-4B with its own init (STAGE=init RUNG=1 builds it, to ladder/init_qwen3-4b/)
 #   2 letterbox 448   3 the reader's template   4 M2a's optimiser   5 random init   6 mlp2
+#
+# STAGE=crosseval (record 0108): rung 6's projector and M2a's m2a_fmt (rung 7), both under
+# rung 6's config, scored on M2a's val_cap3 Q&A set and on the caption set; to crosseval/.
 set -euo pipefail
 B=hf://buckets/keypa/sightline-runs
 
@@ -30,12 +33,13 @@ if [ -z "${REPLICATE_UPDATED:-}" ] && ! cmp -s "$0" rtx/replicate.sh; then
   echo "replicate.sh changed in the bucket: running the new copy"
   REPLICATE_UPDATED=1 exec bash rtx/replicate.sh "$@"
 fi
-STAGE="${STAGE:?set STAGE=init, data, smoke, train or eval}"
+STAGE="${STAGE:?set STAGE=init, data, smoke, train, eval or crosseval}"
 BRANCH="${BRANCH:-phase9-replicate}"
 CONFIG=configs/replicate_qwen3-8b_k26.json
 RUNG="${RUNG:-0}"
+[ "$STAGE" = crosseval ] && RUNG=6
 INIT=replicate/init
-case "$STAGE" in init|data|smoke|train|eval) ;; *) echo "unknown STAGE=$STAGE"; exit 1 ;; esac
+case "$STAGE" in init|data|smoke|train|eval|crosseval) ;; *) echo "unknown STAGE=$STAGE"; exit 1 ;; esac
 # The 0100 ladder: rung k adds its change to every rung above it.
 LADDER=()
 [ "$RUNG" -ge 1 ] && { INIT=init_qwen3-4b; LADDER+=(--set reader.model_id=Qwen/Qwen3-4B
@@ -52,6 +56,7 @@ LADDER=()
 [ "$RUNG" -ge 5 ] && LADDER+=(--set projector.init_file=null)
 [ "$RUNG" -ge 6 ] && LADDER+=(--set projector.name=mlp2 --set projector.calibrate_output_scale=true)
 if [ "$RUNG" = 0 ]; then RUN=replicate; OUT="$B/replicate"; else RUN="ladder_r$RUNG"; OUT="$B/ladder/r$RUNG"; fi
+[ "$STAGE" = crosseval ] && { RUN=crosseval; OUT="$B/crosseval"; }
 
 # 2. The code: sightline at $BRANCH, with the project's own venv.
 [ -d sightline ] || git clone -q https://github.com/keypaa/sightline.git
@@ -83,6 +88,29 @@ if [ "$STAGE" = init ]; then
 fi
 run tools/build_coco_captions.py --out artifacts/coco_captions
 [ "$STAGE" = data ] && exit 0
+if [ "$STAGE" = crosseval ]; then
+  # M2a's val split and its images (each checked against its SHA-256), and both projectors.
+  mkdir -p experiments/m2a_iter20k artifacts/crosseval_r6/seed0 artifacts/crosseval_m2a_fmt/seed0
+  hf buckets cp "$B/m2a_iter20k/split_val_cap3.jsonl" experiments/m2a_iter20k/split_val_cap3.jsonl
+  run tools/build_m2a.py stage-images --manifest experiments/m2a_iter20k/split_val_cap3.jsonl --workers 32
+  hf buckets cp "$B/ladder/r6/artifacts/seed0/projector.pt" artifacts/crosseval_r6/seed0/projector.pt
+  hf buckets cp "$B/m2a_train/m2a_fmt/artifacts/seed0/projector.pt" \
+      artifacts/crosseval_m2a_fmt/seed0/projector.pt
+  QA=(--set data.root=experiments/m2a_iter20k --set data.images_dir=artifacts/m2a_images)
+  STATUS=0
+  for r in crosseval_m2a_fmt crosseval_r6; do
+    echo "=== qa $r  $(date)" | tee -a "$LOG"
+    run tools/qa_dependence.py "$CONFIG" "${LADDER[@]}" --set "run_name=$r" "${QA[@]}" || STATUS=$?
+  done
+  echo "=== captions crosseval_m2a_fmt (rung 7)  $(date)" | tee -a "$LOG"
+  run tools/image_dependence.py "$CONFIG" "${LADDER[@]}" --set run_name=crosseval_m2a_fmt \
+      || echo "rung 7 does not keep vision (exit $?): read with 0108's rule"
+  for r in crosseval crosseval_m2a_fmt crosseval_r6; do
+    hf buckets sync "experiments/$r" "$OUT/$r" --quiet || STATUS=1
+  done
+  echo "done $(date), exit $STATUS"
+  exit "$STATUS"
+fi
 hf buckets sync "$OUT/artifacts" "artifacts/$RUN" --quiet || true   # an earlier checkpoint
 hf buckets sync "$B/replicate/artifacts/init" artifacts/replicate/init --quiet || true
 [ "$RUNG" -ge 1 ] && { hf buckets sync "$B/ladder/init_qwen3-4b" artifacts/init_qwen3-4b --quiet || true; }

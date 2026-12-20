@@ -78,3 +78,52 @@ def rung_verdict(summary: dict) -> dict:
 
     checks = {c: summary["minus_own"][c]["lo"] >= m for c, m in RUNG_MARGINS.items()}
     return {"checks": checks, "margins": RUNG_MARGINS, "pass": all(checks.values())}
+
+
+# DECISIONS/0108: the Q&A set (M2a's val_cap3), scored per answer turn.
+
+CACHE_OWN, CACHE_TOLERANCE = 0.722, 0.03  # 0094's held-out image loss
+EPS = 1e-9
+
+
+def turn_nll(logits: torch.Tensor, labels: torch.Tensor) -> list[list[tuple[float, int]]]:
+    """Per row, (summed NLL, tokens) for each run of supervised labels: one per answer turn."""
+
+    shifted = labels[:, 1:]
+    nll = F.cross_entropy(
+        logits[:, :-1].float().transpose(1, 2), shifted, ignore_index=IGNORE_INDEX, reduction="none"
+    )
+    masks = (shifted != IGNORE_INDEX).tolist()
+    return [_runs(n, m) for n, m in zip(nll.tolist(), masks, strict=True)]
+
+
+def _runs(nll: list[float], mask: list[bool]) -> list[tuple[float, int]]:
+    out, previous = [], False
+    for value, supervised in zip(nll, mask, strict=True):
+        if supervised and not previous:
+            out.append((0.0, 0))
+        if supervised:
+            total, count = out[-1]
+            out[-1] = (total + value, count + 1)
+        previous = supervised
+    return out
+
+
+def turn_kind(question: str) -> str:
+    """colour, count or other: 0089 found colours carry no image information in M2a."""
+
+    lowered = question.lower()
+    if lowered.startswith("what color"):
+        return "colour"
+    return "count" if lowered.startswith("how many") else "other"
+
+
+def cache_check(own: float) -> dict:
+    """0108: m2a_fmt's live own-image CE reproduces 0094's cached-feature value."""
+
+    return {
+        "own": own,
+        "expected": CACHE_OWN,
+        "tolerance": CACHE_TOLERANCE,
+        "pass": abs(own - CACHE_OWN) <= CACHE_TOLERANCE + EPS,
+    }

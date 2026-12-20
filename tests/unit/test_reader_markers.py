@@ -78,3 +78,13 @@ def test_template_no_image_equals_text_only() -> None:
     r = template_reader()
     assert r.prompt_list(QUESTION, 0) == r.prompt_list(QUESTION, None)
     assert "<think>\n\n</think>" in r.tok.decode(r.prompt_list(QUESTION, None))
+
+
+def test_template_caption_prompt_lays_out_like_m2as_first_turn() -> None:
+    # DECISIONS/0108: m2a_fmt is scored on captions in the layout it trained on.
+    r = template_reader()
+    turn = [{"role": "user", "content": QUESTION}, {"role": "assistant", "content": "A cat."}]
+    first = r.conversation_text(turn, 3)
+    prompt = r.tok.decode(r.prompt_list(QUESTION, 3))
+    assert first.startswith(prompt)
+    assert first[len(prompt) :] == "A cat." + r.tok.eos_token
