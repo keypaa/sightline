@@ -27,6 +27,15 @@ def cyclic(items: list) -> list:
     return items[1:] + items[:1]
 
 
+def project(projector, features: torch.Tensor, dtype: torch.dtype) -> torch.Tensor:
+    """Projector output in the reader's dtype, from features cast to the projector's.
+
+    Without autocast, bf16 tower features meet fp32 weights; ``mlp2`` has no cast of
+    its own (DECISIONS/0106).
+    """
+    return projector(features.to(next(projector.parameters()).dtype)).to(dtype)
+
+
 def row_nll(logits: torch.Tensor, labels: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     """Per-row summed next-token NLL over supervised labels, and the token counts."""
 

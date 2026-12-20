@@ -74,7 +74,7 @@ class Graft:
 
     @torch.no_grad()
     def visual(self, features: torch.Tensor, projector) -> torch.Tensor:
-        return projector(features).to(self.reader.embedding.dtype)
+        return d.project(projector, features, self.reader.embedding.dtype)
 
     def ids(self, n_visual: int | None, caption: str) -> tuple[torch.Tensor, torch.Tensor]:
         prompt = self.reader.prompt_list(cc.QUESTION, n_visual)

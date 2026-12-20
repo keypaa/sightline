@@ -71,3 +71,17 @@ def test_rung_fails_when_any_lower_bound_is_short(swap: float, zero: float, none
     verdict = d.rung_verdict(summary(swap, zero, none))
     assert not verdict["pass"]
     assert set(verdict["checks"]) == {"swapped", "zeroed", "no_image"}
+
+
+def test_project_feeds_bf16_tower_features_to_an_fp32_mlp2() -> None:
+    # The tower emits bf16; mlp2 keeps fp32 weights and has no cast of its own.
+    # Training hides this under autocast; the eval runs without it (DECISIONS/0106).
+    from sightline.projector import Projector
+
+    torch.manual_seed(0)
+    projector = Projector(8, 4)
+    features = torch.randn(3, 8).to(torch.bfloat16)
+    out = d.project(projector, features, torch.bfloat16)
+    assert out.dtype == torch.bfloat16
+    expected = projector(features.float()).to(torch.bfloat16)
+    assert torch.equal(out, expected)
