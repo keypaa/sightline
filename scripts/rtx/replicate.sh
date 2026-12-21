@@ -28,6 +28,10 @@
 # PROJ names the projectors both stages score: m2a_fmt r6 by default, capqa once trained.
 # STAGE=capqa (record 0112): rung 6 continued on M2a's Q&A data, m2a_fmt's run from rung 6's
 # weights; resumes from the bucket's checkpoint; to capqa/.
+# STAGE=g2 (records 0086, 0114): G2 on BLINK's six single-image val tasks for each projector in
+# PROJ; exits 0 only when every one passes; to crosseval/.
+# SEED=0..2 (record 0114) picks the seed of every stage: training, the stage-1 projector capqa
+# starts from, and the projectors the evals score (m2a_fmt has seed 0 only).
 set -euo pipefail
 B=hf://buckets/keypa/sightline-runs
 
@@ -38,16 +42,18 @@ if [ -z "${REPLICATE_UPDATED:-}" ] && ! cmp -s "$0" rtx/replicate.sh; then
   echo "replicate.sh changed in the bucket: running the new copy"
   REPLICATE_UPDATED=1 exec bash rtx/replicate.sh "$@"
 fi
-STAGE="${STAGE:?set STAGE=init, data, smoke, train, eval, crosseval, crossindist or capqa}"
+STAGE="${STAGE:?set STAGE=init, data, smoke, train, eval, crosseval, crossindist, g2 or capqa}"
+SEED="${SEED:-0}"
+case "$SEED" in 0|1|2) ;; *) echo "SEED must be 0, 1 or 2"; exit 1 ;; esac
 BRANCH="${BRANCH:-phase9-replicate}"
 CONFIG=configs/replicate_qwen3-8b_k26.json
 RUNG="${RUNG:-0}"
-case "$STAGE" in crosseval|crossindist|capqa) RUNG=6 ;; esac
+case "$STAGE" in crosseval|crossindist|g2|capqa) RUNG=6 ;; esac
 PROJ="${PROJ:-m2a_fmt r6}"
 INIT=replicate/init
-case "$STAGE" in init|data|smoke|train|eval|crosseval|crossindist|capqa) ;; *) echo "unknown STAGE=$STAGE"; exit 1 ;; esac
+case "$STAGE" in init|data|smoke|train|eval|crosseval|crossindist|g2|capqa) ;; *) echo "unknown STAGE=$STAGE"; exit 1 ;; esac
 # The 0100 ladder: rung k adds its change to every rung above it.
-LADDER=()
+LADDER=(--set "training.seed=$SEED")
 [ "$RUNG" -ge 1 ] && { INIT=init_qwen3-4b; LADDER+=(--set reader.model_id=Qwen/Qwen3-4B
   --set reader.revision=1cfa9a7208912126459214e8b04321603b3df60c
   --set reader.local_dir=artifacts/models/Qwen3-4B
@@ -62,17 +68,18 @@ LADDER=()
 [ "$RUNG" -ge 5 ] && LADDER+=(--set projector.init_file=null)
 [ "$RUNG" -ge 6 ] && LADDER+=(--set projector.name=mlp2 --set projector.calibrate_output_scale=true)
 if [ "$RUNG" = 0 ]; then RUN=replicate; OUT="$B/replicate"; else RUN="ladder_r$RUNG"; OUT="$B/ladder/r$RUNG"; fi
-case "$STAGE" in crosseval|crossindist) RUN=crosseval; OUT="$B/crosseval" ;; esac
+case "$STAGE" in crosseval|crossindist|g2) RUN=crosseval; OUT="$B/crosseval" ;; esac
 [ "$STAGE" = capqa ] && { RUN=capqa; OUT="$B/capqa"; LADDER+=(--set data.name=m2a_coco
   --set data.root=experiments/m2a_iter20k --set data.split=train_cap3
-  --set projector.start_from=artifacts/crosseval_r6/seed0/projector.pt
+  --set projector.start_from=artifacts/crosseval_r6/seed$SEED/projector.pt
   --set projector.calibrate_output_scale=false); }
 # Where each scored projector lives in the bucket.
 source_of() {
   case "$1" in
-    r6) echo "$B/ladder/r6/artifacts/seed0/projector.pt" ;;
-    m2a_fmt) echo "$B/m2a_train/m2a_fmt/artifacts/seed0/projector.pt" ;;
-    capqa) echo "$B/capqa/artifacts/seed0/projector.pt" ;;
+    r6) echo "$B/ladder/r6/artifacts/seed$SEED/projector.pt" ;;
+    m2a_fmt) [ "$SEED" = 0 ] || { echo "m2a_fmt has seed 0 only" >&2; return 1; }
+             echo "$B/m2a_train/m2a_fmt/artifacts/seed0/projector.pt" ;;
+    capqa) echo "$B/capqa/artifacts/seed$SEED/projector.pt" ;;
     *) echo "unknown projector $1" >&2; return 1 ;;
   esac
 }
@@ -109,13 +116,14 @@ run tools/build_coco_captions.py --out artifacts/coco_captions
 [ "$STAGE" = data ] && exit 0
 if [ "$RUN" = crosseval ]; then
   # M2a's split and its images (each checked against its SHA-256), and both projectors.
-  [ "$STAGE" = crosseval ] && SPLIT=val_cap3 || SPLIT=test_cap3
+  [ "$STAGE" = crossindist ] && SPLIT=test_cap3 || SPLIT=val_cap3
   mkdir -p experiments/m2a_iter20k
   hf buckets cp "$B/m2a_iter20k/split_$SPLIT.jsonl" "experiments/m2a_iter20k/split_$SPLIT.jsonl"
   run tools/build_m2a.py stage-images --manifest "experiments/m2a_iter20k/split_$SPLIT.jsonl" --workers 32
   for p in $PROJ; do
-    mkdir -p "artifacts/crosseval_$p/seed0"
-    hf buckets cp "$(source_of "$p")" "artifacts/crosseval_$p/seed0/projector.pt"
+    mkdir -p "artifacts/crosseval_$p/seed$SEED"
+    src=$(source_of "$p")   # an assignment, so set -e stops on an unknown projector or seed
+    hf buckets cp "$src" "artifacts/crosseval_$p/seed$SEED/projector.pt"
   done
   QA=(--set data.root=experiments/m2a_iter20k --set data.images_dir=artifacts/m2a_images)
   STATUS=0
@@ -125,6 +133,8 @@ if [ "$RUN" = crosseval ]; then
     if [ "$STAGE" = crossindist ]; then   # coco_test has no pass flag, so it always exits 1
       run tools/g2_blink.py "$CONFIG" "${LADDER[@]}" --set "run_name=$r" "${QA[@]}" \
           --instrument coco_test || true
+    elif [ "$STAGE" = g2 ]; then        # 0086: exits 0 only on a pass
+      run tools/g2_blink.py "$CONFIG" "${LADDER[@]}" --set "run_name=$r" "${QA[@]}" || STATUS=$?
     else
       run tools/qa_dependence.py "$CONFIG" "${LADDER[@]}" --set "run_name=$r" "${QA[@]}" || STATUS=$?
     fi
@@ -143,10 +153,11 @@ if [ "$RUN" = crosseval ]; then
 fi
 if [ "$STAGE" = capqa ]; then
   # Stage 2's data (each image checked against its SHA-256) and stage 1's projector.
-  mkdir -p experiments/m2a_iter20k artifacts/crosseval_r6/seed0
+  mkdir -p experiments/m2a_iter20k "artifacts/crosseval_r6/seed$SEED"
   hf buckets cp "$B/m2a_iter20k/split_train_cap3.jsonl" experiments/m2a_iter20k/split_train_cap3.jsonl
   run tools/build_m2a.py stage-images --manifest experiments/m2a_iter20k/split_train_cap3.jsonl --workers 32
-  hf buckets cp "$(source_of r6)" artifacts/crosseval_r6/seed0/projector.pt
+  src=$(source_of r6)
+  hf buckets cp "$src" "artifacts/crosseval_r6/seed$SEED/projector.pt"
   df -h . | tee -a "$LOG"   # the feature cache needs about 37 GB (0112)
 fi
 hf buckets sync "$OUT/artifacts" "artifacts/$RUN" --quiet || true   # an earlier checkpoint
@@ -158,7 +169,7 @@ fi
 ARGS=(--set "run_name=$RUN" "${LADDER[@]}")
 case "$STAGE" in
   smoke) ARGS+=(--mode probe --set data.limit=8) ;;
-  train|capqa) if [ -f "artifacts/$RUN/seed0/projector.pt" ]; then ARGS+=(--mode resume); else ARGS+=(--mode train); fi ;;
+  train|capqa) if [ -f "artifacts/$RUN/seed$SEED/projector.pt" ]; then ARGS+=(--mode resume); else ARGS+=(--mode train); fi ;;
 esac
 ( while sleep 600; do push; done ) &
 PUSHER=$!
