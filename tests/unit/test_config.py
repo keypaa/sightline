@@ -137,3 +137,13 @@ def test_m2a_config_trains_on_the_gated_corpus_with_a_pinned_k26() -> None:
     assert cfg.training.sweep_lrs == (1e-5, 3e-5, 1e-4, 3e-4)
     t = cfg.training
     assert (t.save_every, t.global_batch, t.max_steps, t.speed) == (250, 32, 1500, ())
+
+
+def test_start_from_defaults_to_none_and_refuses_recalibration() -> None:
+    # DECISIONS/0112: a carried output scale is never recalibrated.
+    from sightline.config import ConfigError, ProjectorConfig
+
+    assert ProjectorConfig().start_from is None
+    ProjectorConfig(start_from="a.pt", calibrate_output_scale=False)
+    with pytest.raises(ConfigError):
+        ProjectorConfig(start_from="a.pt", calibrate_output_scale=True)

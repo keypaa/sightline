@@ -28,7 +28,8 @@
     "name": "kimi_mlp",
     "hidden_width": null,
     "calibrate_output_scale": false,
-    "init_file": "artifacts/replicate/init/init.safetensors"
+    "init_file": "artifacts/replicate/init/init.safetensors",
+    "start_from": null
   },
   "data": {
     "name": "coco_captions",

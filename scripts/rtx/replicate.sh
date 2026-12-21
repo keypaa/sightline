@@ -25,6 +25,9 @@
 # rung 6's config, scored on M2a's val_cap3 Q&A set and on the caption set; to crosseval/.
 # STAGE=crossindist (record 0110): the same two projectors on 0088's format-free check, the
 # test split's count and colour turns scored by likelihood over fixed answers; to crosseval/.
+# PROJ names the projectors both stages score: m2a_fmt r6 by default, capqa once trained.
+# STAGE=capqa (record 0112): rung 6 continued on M2a's Q&A data, m2a_fmt's run from rung 6's
+# weights; resumes from the bucket's checkpoint; to capqa/.
 set -euo pipefail
 B=hf://buckets/keypa/sightline-runs
 
@@ -35,13 +38,14 @@ if [ -z "${REPLICATE_UPDATED:-}" ] && ! cmp -s "$0" rtx/replicate.sh; then
   echo "replicate.sh changed in the bucket: running the new copy"
   REPLICATE_UPDATED=1 exec bash rtx/replicate.sh "$@"
 fi
-STAGE="${STAGE:?set STAGE=init, data, smoke, train, eval, crosseval or crossindist}"
+STAGE="${STAGE:?set STAGE=init, data, smoke, train, eval, crosseval, crossindist or capqa}"
 BRANCH="${BRANCH:-phase9-replicate}"
 CONFIG=configs/replicate_qwen3-8b_k26.json
 RUNG="${RUNG:-0}"
-case "$STAGE" in crosseval|crossindist) RUNG=6 ;; esac
+case "$STAGE" in crosseval|crossindist|capqa) RUNG=6 ;; esac
+PROJ="${PROJ:-m2a_fmt r6}"
 INIT=replicate/init
-case "$STAGE" in init|data|smoke|train|eval|crosseval|crossindist) ;; *) echo "unknown STAGE=$STAGE"; exit 1 ;; esac
+case "$STAGE" in init|data|smoke|train|eval|crosseval|crossindist|capqa) ;; *) echo "unknown STAGE=$STAGE"; exit 1 ;; esac
 # The 0100 ladder: rung k adds its change to every rung above it.
 LADDER=()
 [ "$RUNG" -ge 1 ] && { INIT=init_qwen3-4b; LADDER+=(--set reader.model_id=Qwen/Qwen3-4B
@@ -59,6 +63,19 @@ LADDER=()
 [ "$RUNG" -ge 6 ] && LADDER+=(--set projector.name=mlp2 --set projector.calibrate_output_scale=true)
 if [ "$RUNG" = 0 ]; then RUN=replicate; OUT="$B/replicate"; else RUN="ladder_r$RUNG"; OUT="$B/ladder/r$RUNG"; fi
 case "$STAGE" in crosseval|crossindist) RUN=crosseval; OUT="$B/crosseval" ;; esac
+[ "$STAGE" = capqa ] && { RUN=capqa; OUT="$B/capqa"; LADDER+=(--set data.name=m2a_coco
+  --set data.root=experiments/m2a_iter20k --set data.split=train_cap3
+  --set projector.start_from=artifacts/crosseval_r6/seed0/projector.pt
+  --set projector.calibrate_output_scale=false); }
+# Where each scored projector lives in the bucket.
+source_of() {
+  case "$1" in
+    r6) echo "$B/ladder/r6/artifacts/seed0/projector.pt" ;;
+    m2a_fmt) echo "$B/m2a_train/m2a_fmt/artifacts/seed0/projector.pt" ;;
+    capqa) echo "$B/capqa/artifacts/seed0/projector.pt" ;;
+    *) echo "unknown projector $1" >&2; return 1 ;;
+  esac
+}
 
 # 2. The code: sightline at $BRANCH, with the project's own venv.
 [ -d sightline ] || git clone -q https://github.com/keypaa/sightline.git
@@ -93,15 +110,17 @@ run tools/build_coco_captions.py --out artifacts/coco_captions
 if [ "$RUN" = crosseval ]; then
   # M2a's split and its images (each checked against its SHA-256), and both projectors.
   [ "$STAGE" = crosseval ] && SPLIT=val_cap3 || SPLIT=test_cap3
-  mkdir -p experiments/m2a_iter20k artifacts/crosseval_r6/seed0 artifacts/crosseval_m2a_fmt/seed0
+  mkdir -p experiments/m2a_iter20k
   hf buckets cp "$B/m2a_iter20k/split_$SPLIT.jsonl" "experiments/m2a_iter20k/split_$SPLIT.jsonl"
   run tools/build_m2a.py stage-images --manifest "experiments/m2a_iter20k/split_$SPLIT.jsonl" --workers 32
-  hf buckets cp "$B/ladder/r6/artifacts/seed0/projector.pt" artifacts/crosseval_r6/seed0/projector.pt
-  hf buckets cp "$B/m2a_train/m2a_fmt/artifacts/seed0/projector.pt" \
-      artifacts/crosseval_m2a_fmt/seed0/projector.pt
+  for p in $PROJ; do
+    mkdir -p "artifacts/crosseval_$p/seed0"
+    hf buckets cp "$(source_of "$p")" "artifacts/crosseval_$p/seed0/projector.pt"
+  done
   QA=(--set data.root=experiments/m2a_iter20k --set data.images_dir=artifacts/m2a_images)
   STATUS=0
-  for r in crosseval_m2a_fmt crosseval_r6; do
+  for p in $PROJ; do
+    r="crosseval_$p"
     echo "=== $STAGE $r  $(date)" | tee -a "$LOG"
     if [ "$STAGE" = crossindist ]; then   # coco_test has no pass flag, so it always exits 1
       run tools/g2_blink.py "$CONFIG" "${LADDER[@]}" --set "run_name=$r" "${QA[@]}" \
@@ -110,16 +129,25 @@ if [ "$RUN" = crosseval ]; then
       run tools/qa_dependence.py "$CONFIG" "${LADDER[@]}" --set "run_name=$r" "${QA[@]}" || STATUS=$?
     fi
   done
-  if [ "$STAGE" = crosseval ]; then
-    echo "=== captions crosseval_m2a_fmt (rung 7)  $(date)" | tee -a "$LOG"
-    run tools/image_dependence.py "$CONFIG" "${LADDER[@]}" --set run_name=crosseval_m2a_fmt \
-        || echo "rung 7 does not keep vision (exit $?): read with 0108's rule"
-  fi
-  for r in crosseval crosseval_m2a_fmt crosseval_r6; do
+  for p in $PROJ; do   # the caption set; rung 6's was scored in 0107
+    [ "$STAGE" = crosseval ] && [ "$p" != r6 ] || continue
+    echo "=== captions crosseval_$p  $(date)" | tee -a "$LOG"
+    run tools/image_dependence.py "$CONFIG" "${LADDER[@]}" --set "run_name=crosseval_$p" \
+        || echo "crosseval_$p does not keep vision on captions (exit $?): read with its record"
+  done
+  for r in crosseval $(printf 'crosseval_%s ' $PROJ); do
     [ -d "experiments/$r" ] && { hf buckets sync "experiments/$r" "$OUT/$r" --quiet || STATUS=1; }
   done
   echo "done $(date), exit $STATUS"
   exit "$STATUS"
+fi
+if [ "$STAGE" = capqa ]; then
+  # Stage 2's data (each image checked against its SHA-256) and stage 1's projector.
+  mkdir -p experiments/m2a_iter20k artifacts/crosseval_r6/seed0
+  hf buckets cp "$B/m2a_iter20k/split_train_cap3.jsonl" experiments/m2a_iter20k/split_train_cap3.jsonl
+  run tools/build_m2a.py stage-images --manifest experiments/m2a_iter20k/split_train_cap3.jsonl --workers 32
+  hf buckets cp "$(source_of r6)" artifacts/crosseval_r6/seed0/projector.pt
+  df -h . | tee -a "$LOG"   # the feature cache needs about 37 GB (0112)
 fi
 hf buckets sync "$OUT/artifacts" "artifacts/$RUN" --quiet || true   # an earlier checkpoint
 hf buckets sync "$B/replicate/artifacts/init" artifacts/replicate/init --quiet || true
@@ -130,7 +158,7 @@ fi
 ARGS=(--set "run_name=$RUN" "${LADDER[@]}")
 case "$STAGE" in
   smoke) ARGS+=(--mode probe --set data.limit=8) ;;
-  train) if [ -f "artifacts/$RUN/seed0/projector.pt" ]; then ARGS+=(--mode resume); else ARGS+=(--mode train); fi ;;
+  train|capqa) if [ -f "artifacts/$RUN/seed0/projector.pt" ]; then ARGS+=(--mode resume); else ARGS+=(--mode train); fi ;;
 esac
 ( while sleep 600; do push; done ) &
 PUSHER=$!

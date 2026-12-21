@@ -146,3 +146,32 @@ def test_kimi_projector_loads_its_init_strictly(tmp_path) -> None:
     save_file({"fc1.weight": state["fc1.weight"]}, str(tmp_path / "bad.safetensors"))
     with pytest.raises(RuntimeError):
         kimi(init_file=str(tmp_path / "bad.safetensors"))
+
+
+# DECISIONS/0112: stage 2 starts from a trained projector's checkpoint.
+
+
+def test_build_projector_starts_from_a_checkpoint_strictly(tmp_path) -> None:
+    from sightline.config import ProjectorConfig
+    from sightline.projector import build_projector
+
+    torch.manual_seed(0)
+    trained = Projector(8, 4)
+    trained.output_scale.fill_(0.11)
+    path = tmp_path / "projector.pt"
+    torch.save({"projector": trained.state_dict(), "step": 1500}, path)
+    cfg = ProjectorConfig(start_from=str(path), calibrate_output_scale=False)
+    built = build_projector(cfg, 8, 4)
+    for name, value in trained.state_dict().items():
+        assert torch.equal(built.state_dict()[name], value), name
+
+
+def test_start_from_with_another_shape_is_refused(tmp_path) -> None:
+    from sightline.config import ProjectorConfig
+    from sightline.projector import build_projector
+
+    path = tmp_path / "projector.pt"
+    torch.save({"projector": Projector(8, 4).state_dict(), "step": 1}, path)
+    cfg = ProjectorConfig(start_from=str(path), calibrate_output_scale=False)
+    with pytest.raises(RuntimeError):
+        build_projector(cfg, 8, 6)

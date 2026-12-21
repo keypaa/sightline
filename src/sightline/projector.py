@@ -130,5 +130,12 @@ def build_projector(cfg: ProjectorConfig, input_width: int, reader_width: int) -
     if cfg.name not in PROJECTORS:
         raise ValueError(f"unknown projector {cfg.name!r}; choose from {sorted(PROJECTORS)}")
     if cfg.name == "kimi_mlp":
-        return KimiProjector(input_width, reader_width, cfg.hidden_width, init_file=cfg.init_file)
-    return PROJECTORS[cfg.name](input_width, reader_width, cfg.hidden_width)
+        projector = KimiProjector(
+            input_width, reader_width, cfg.hidden_width, init_file=cfg.init_file
+        )
+    else:
+        projector = PROJECTORS[cfg.name](input_width, reader_width, cfg.hidden_width)
+    if cfg.start_from is not None:
+        state = torch.load(cfg.start_from, weights_only=False, map_location="cpu")
+        projector.load_state_dict(state["projector"])  # strict: shapes and scale must match
+    return projector

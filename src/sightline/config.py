@@ -94,10 +94,17 @@ class ProjectorConfig:
     calibrate_output_scale: bool = True
     # kimi_mlp only (DECISIONS/0096): the token-alignment init, a safetensors file.
     init_file: str | None = None
+    # A trained checkpoint to start from: its projector state, output scale included
+    # (DECISIONS/0112). The optimizer starts fresh.
+    start_from: str | None = None
 
     def __post_init__(self) -> None:
         width = self.hidden_width
         require(width is None or width > 0, f"projector.hidden_width must be positive, got {width}")
+        require(
+            self.start_from is None or not self.calibrate_output_scale,
+            "projector.start_from carries its output scale: set calibrate_output_scale=false",
+        )
 
 
 @dataclass(frozen=True)

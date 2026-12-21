@@ -33,7 +33,8 @@
     "name": "mlp2",
     "hidden_width": null,
     "calibrate_output_scale": true,
-    "init_file": null
+    "init_file": null,
+    "start_from": null
   },
   "data": {
     "name": "m2a_coco",
