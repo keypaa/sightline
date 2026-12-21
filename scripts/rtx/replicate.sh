@@ -106,7 +106,7 @@ if [ "$STAGE" = crosseval ]; then
   run tools/image_dependence.py "$CONFIG" "${LADDER[@]}" --set run_name=crosseval_m2a_fmt \
       || echo "rung 7 does not keep vision (exit $?): read with 0108's rule"
   for r in crosseval crosseval_m2a_fmt crosseval_r6; do
-    hf buckets sync "experiments/$r" "$OUT/$r" --quiet || STATUS=1
+    [ -d "experiments/$r" ] && { hf buckets sync "experiments/$r" "$OUT/$r" --quiet || STATUS=1; }
   done
   echo "done $(date), exit $STATUS"
   exit "$STATUS"

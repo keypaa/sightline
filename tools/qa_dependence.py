@@ -15,18 +15,23 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 import time
+from pathlib import Path
 
 import torch
-from image_dependence import MICRO, Graft, right_pad, say
 
-from sightline import image_dependence as d
-from sightline.backbone import splice_ragged
-from sightline.config import load_config
-from sightline.data.conversations import load_split
-from sightline.evaluate import paired_bootstrap
-from sightline.freezing import assert_frozen
-from sightline.record import RunRecord
+# The sibling tool, whatever the interpreter puts on sys.path (the box sets PYTHONSAFEPATH).
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from image_dependence import MICRO, Graft, right_pad, say  # noqa: E402
+
+from sightline import image_dependence as d  # noqa: E402
+from sightline.backbone import splice_ragged  # noqa: E402
+from sightline.config import load_config  # noqa: E402
+from sightline.data.conversations import load_split  # noqa: E402
+from sightline.evaluate import paired_bootstrap  # noqa: E402
+from sightline.freezing import assert_frozen  # noqa: E402
+from sightline.record import RunRecord  # noqa: E402
 
 SPLIT = "val_cap3"
 CONDITIONS = ("own", "swapped", "zeroed", "no_image")
