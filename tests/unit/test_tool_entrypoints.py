@@ -12,7 +12,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 
 
-@pytest.mark.parametrize("tool", ["qa_dependence.py", "image_dependence.py"])
+@pytest.mark.parametrize("tool", ["qa_dependence.py", "image_dependence.py", "g2_blink.py"])
 def test_tool_imports_with_only_src_on_the_path(tool: str) -> None:
     # PYTHONSAFEPATH drops the script's folder from sys.path, as the box's Python did.
     env = {**os.environ, "PYTHONPATH": str(ROOT / "src"), "PYTHONSAFEPATH": "1"}

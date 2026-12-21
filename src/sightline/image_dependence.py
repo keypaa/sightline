@@ -127,3 +127,18 @@ def cache_check(own: float) -> dict:
         "tolerance": CACHE_TOLERANCE,
         "pass": abs(own - CACHE_OWN) <= CACHE_TOLERANCE + EPS,
     }
+
+
+INIT_SEED = 0
+
+
+def untrained_init(input_width: int, reader_width: int, init_file: str | None):
+    """The untrained ``KimiProjector`` the init row scores, built under a fixed seed (0110).
+
+    The RNG is forked, so building it moves no other random stream.
+    """
+    from sightline.projector import KimiProjector
+
+    with torch.random.fork_rng(devices=[]):
+        torch.manual_seed(INIT_SEED)
+        return KimiProjector(input_width, reader_width, init_file=init_file)

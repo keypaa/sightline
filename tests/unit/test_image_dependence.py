@@ -113,3 +113,16 @@ def test_turn_kind_reads_the_question() -> None:
                                          (0.753, False), (0.69, False)])  # fmt: skip
 def test_cache_check_is_0722_within_003(own: float, ok: bool) -> None:
     assert d.cache_check(own)["pass"] is ok
+
+
+def test_untrained_init_is_seeded_and_leaves_the_global_rng_alone() -> None:
+    # DECISIONS/0110: the reported init row is reproducible across runs.
+    torch.manual_seed(123)
+    before = torch.rand(1)
+    torch.manual_seed(123)
+    a = d.untrained_init(16, 8, None)
+    after = torch.rand(1)
+    b = d.untrained_init(16, 8, None)
+    assert torch.equal(before, after)
+    for (name, x), (_, y) in zip(a.state_dict().items(), b.state_dict().items(), strict=True):
+        assert torch.equal(x, y), name

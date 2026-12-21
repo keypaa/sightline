@@ -29,7 +29,7 @@ from sightline.data import coco_captions as cc
 from sightline.evaluate import paired_bootstrap
 from sightline.freezing import assert_frozen, freeze, parameter_hashes
 from sightline.objective import IGNORE_INDEX
-from sightline.projector import KimiProjector, build_projector
+from sightline.projector import build_projector
 from sightline.reader import load_reader
 from sightline.record import RunRecord
 from sightline.vision import load_tower
@@ -60,10 +60,9 @@ class Graft:
         state = torch.load(cfg.checkpoint, weights_only=False, map_location="cpu")
         self.trained.load_state_dict(state["projector"])
         self.step = int(state["step"])
-        init = KimiProjector(
-            self.tower.width, self.reader.hidden_size, init_file=cfg.projector.init_file
+        self.init = d.untrained_init(
+            self.tower.width, self.reader.hidden_size, cfg.projector.init_file
         )
-        self.init = init
         for p in (self.trained, self.init):
             p.to(device).eval()
         self.device = device
